@@ -1,0 +1,256 @@
+<div class="page-grid power-grid">
+  <!-- Battery Health & Live Power -->
+  <section class="app-card">
+    <div class="card-header-row">
+      <div>
+        <h2 class="card-title"><i class="bi bi-battery-charging"></i>{{ "power.healthTitle" | translate }}</h2>
+        @if (battery?.model) {
+          <p class="card-subtitle">{{ battery!.oem_name }} · {{ battery!.model }} · {{ battery!.chemistry }}</p>
+        }
+      </div>
+      <button type="button" class="action-btn sm" [disabled]="isLoading" (click)="refreshAll(true)">
+        <i class="bi bi-arrow-clockwise"></i>
+        {{ "common.refresh" | translate }}
+      </button>
+    </div>
+
+    @if (!battery) {
+      <div class="empty-state">{{ "common.na" | translate }}</div>
+    } @else {
+      <div class="health-banner">
+        <div class="health-meta">
+          <span class="health-label">{{ "power.health" | translate }}</span>
+          <span class="health-value metric-value" [class]="getHealthClass(battery.health_percent)">
+            {{ battery.health_percent !== null ? battery.health_percent + "%" : ("common.na" | translate) }}
+          </span>
+        </div>
+        <div class="health-bar-track">
+          <div
+            class="health-bar-fill"
+            [class]="getHealthClass(battery.health_percent)"
+            [style.width.%]="battery.health_percent ?? 0"
+          ></div>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-tile">
+          <span class="stat-label">{{ "power.cycles" | translate }}</span>
+          <span class="stat-val mono">{{ battery.cycle_count ?? ("common.na" | translate) }}</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">{{ "power.designCapacity" | translate }}</span>
+          <span class="stat-val mono">{{ battery.design_capacity_mah !== null ? battery.design_capacity_mah + " mAh" : ("common.na" | translate) }}</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">{{ "power.fullCapacity" | translate }}</span>
+          <span class="stat-val mono">{{ battery.last_full_mah !== null ? battery.last_full_mah + " mAh" : ("common.na" | translate) }}</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">{{ "power.remaining" | translate }}</span>
+          <span class="stat-val mono">{{ battery.remaining_mah !== null ? battery.remaining_mah + " mAh" : ("common.na" | translate) }}</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">{{ "power.voltage" | translate }}</span>
+          <span class="stat-val mono">{{ formatVolts(battery.present_voltage_mv) }}</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">{{ "power.current" | translate }}</span>
+          <span class="stat-val mono">{{ battery.present_current_ma !== null ? battery.present_current_ma + " mA" : ("common.na" | translate) }}</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">{{ "power.wattage" | translate }}</span>
+          <span class="stat-val mono">{{ battery.power_watts !== null ? battery.power_watts + " W" : ("common.na" | translate) }}</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">{{ "power.inputCurrent" | translate }}</span>
+          <span class="stat-val mono">{{ battery.chg_input_current_ma !== null ? battery.chg_input_current_ma + " mA" : ("common.na" | translate) }}</span>
+        </div>
+      </div>
+    }
+  </section>
+
+  <!-- Charge Protection -->
+  <section class="app-card">
+    <div class="card-header-row flex-wrap">
+      <div>
+        <h2 class="card-title"><i class="bi bi-shield-lock"></i>{{ "power.protectionTitle" | translate }}</h2>
+        <p class="card-subtitle">{{ "power.protectionSubtitle" | translate }}</p>
+      </div>
+      <span
+        class="status-pill"
+        [class.success]="battery?.sustainer_state === 'on'"
+      >
+        <i class="bi" [class.bi-check-circle-fill]="battery?.sustainer_state === 'on'" [class.bi-circle]="battery?.sustainer_state !== 'on'"></i>
+        {{ getSustainerLabel() }}
+      </span>
+    </div>
+
+    <div class="page-section-row flex-wrap">
+      <div>
+        <div class="row-title">{{ "battery.chargeControl" | translate }}</div>
+        <div class="row-sub">{{ "battery.invalidLimit" | translate }}</div>
+      </div>
+      <div class="control-group">
+        <button type="button" class="action-btn sm" (click)="setLimitPreset(80)">80%</button>
+        <button type="button" class="action-btn sm" (click)="setLimitPreset(90)">90%</button>
+        <input
+          type="number"
+          class="modern-input num-input mono"
+          min="5"
+          max="100"
+          [placeholder]="'battery.value' | translate"
+          [(ngModel)]="chargeLimitInput"
+        />
+        <button type="button" class="action-btn primary sm" [disabled]="isApplying" (click)="applyLimit()">
+          {{ "power.applyLimit" | translate }}
+        </button>
+        @if (battery?.sustainer_state === "on") {
+          <button type="button" class="action-btn danger sm" [disabled]="isApplying" (click)="disableLimit()">
+            {{ "battery.disableLimit" | translate }}
+          </button>
+        }
+      </div>
+    </div>
+
+    <div class="page-section-row flex-wrap">
+      <div>
+        <div class="row-title">{{ "battery.setMode" | translate }}</div>
+        <div class="row-sub">
+          EC: <span class="mono">{{ battery?.charge_mode || ("common.na" | translate) }}</span>
+        </div>
+      </div>
+      <div class="control-group">
+        <select class="modern-select" [(ngModel)]="safeModeSelect">
+          <option value="normal">{{ "battery.normal" | translate }}</option>
+          <option value="idle">{{ "battery.idle" | translate }}</option>
+        </select>
+        <button type="button" class="action-btn sm" [disabled]="isApplying" (click)="applySafeMode()">
+          {{ "power.applyMode" | translate }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Collapsible Advanced / Caution Section -->
+    <div class="advanced-wrap">
+      <button type="button" class="advanced-toggle" (click)="showAdvanced = !showAdvanced">
+        <span><i class="bi bi-exclamation-triangle me-2"></i>{{ "power.advancedCaution" | translate }}</span>
+        <i class="bi" [class.bi-chevron-down]="!showAdvanced" [class.bi-chevron-up]="showAdvanced"></i>
+      </button>
+
+      @if (showAdvanced) {
+        <div class="advanced-body">
+          <div class="caution-banner">
+            <i class="bi bi-exclamation-triangle-fill"></i>
+            <span>{{ "power.advancedWarning" | translate }}</span>
+          </div>
+
+          <div class="page-section-row flex-wrap">
+            <div>
+              <div class="row-title">{{ "battery.discharge" | translate }}</div>
+            </div>
+            <button type="button" class="action-btn danger sm" [disabled]="isApplying" (click)="applyDischarge()">
+              {{ "battery.discharge" | translate }}
+            </button>
+          </div>
+
+          <div class="page-section-row flex-wrap">
+            <div>
+              <div class="row-title">{{ "battery.currentLimit" | translate }}</div>
+              <div class="row-sub">{{ "battery.currentUnknown" | translate }}</div>
+            </div>
+            <div class="control-group">
+              <input
+                type="number"
+                class="modern-input num-input mono"
+                min="1"
+                [placeholder]="'battery.valueMa' | translate"
+                [(ngModel)]="currentLimitInput"
+              />
+              <button type="button" class="action-btn danger sm" [disabled]="isApplying" (click)="applyCurrentLimit()">
+                {{ "common.apply" | translate }}
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+    </div>
+  </section>
+
+  <!-- USB-C / PD Ports -->
+  <section class="app-card">
+    <div class="card-header-row flex-wrap">
+      <div>
+        <h2 class="card-title"><i class="bi bi-usb-c-fill"></i>{{ "power.usbPdTitle" | translate }}</h2>
+        <p class="card-subtitle">{{ "power.usbPdSubtitle" | translate }}</p>
+      </div>
+
+      <div class="priority-wrap">
+        <span class="priority-label">{{ "power.chargePriority" | translate }}</span>
+        <div class="segmented-control">
+          <button type="button" [class.active]="chargePriority === 'off'" (click)="setPriority('off')">
+            {{ "power.priorityAuto" | translate }}
+          </button>
+          <button type="button" [class.active]="chargePriority === '0'" (click)="setPriority('0')">
+            {{ "power.priorityPort0" | translate }}
+          </button>
+          <button type="button" [class.active]="chargePriority === '1'" (click)="setPriority('1')">
+            {{ "power.priorityPort1" | translate }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="pd-grid">
+      @for (port of ports; track port.port) {
+        <div class="pd-card" [class.connected]="port.connected">
+          <div class="pd-head">
+            <div class="pd-title">
+              <i class="bi bi-usb-plug-fill"></i>
+              <span>Port {{ port.port }}</span>
+            </div>
+            <span class="status-pill" [class.success]="port.connected">
+              {{ (port.connected ? "power.connected" : "power.disconnected") | translate }}
+            </span>
+          </div>
+
+          <div class="pd-kv-grid">
+            <div class="pd-kv">
+              <span class="pd-k">{{ "power.negotiated" | translate }}</span>
+              <span class="pd-v mono">
+                @if (port.connected && port.voltage_mv !== null) {
+                  {{ formatVolts(port.voltage_mv) }} / {{ formatAmps(port.current_ma) }} ({{ formatWattsFromMvMa(port.voltage_mv, port.current_ma) }})
+                } @else {
+                  —
+                }
+              </span>
+            </div>
+            <div class="pd-kv">
+              <span class="pd-k">{{ "power.maxPower" | translate }}</span>
+              <span class="pd-v mono">{{ port.connected ? formatMaxWatts(port.max_mw) : "—" }}</span>
+            </div>
+            <div class="pd-kv">
+              <span class="pd-k">{{ "power.role" | translate }}</span>
+              <span class="pd-v mono">{{ port.role || "—" }}</span>
+            </div>
+            <div class="pd-kv">
+              <span class="pd-k">{{ "power.pdRev" | translate }} / {{ "power.polarity" | translate }}</span>
+              <span class="pd-v mono">{{ port.pd_rev || "—" }} · {{ port.polarity || "—" }}</span>
+            </div>
+          </div>
+
+          @if (port.capabilities.length > 0) {
+            <div class="pdo-section">
+              <div class="pdo-title">{{ "power.sourceCaps" | translate }}</div>
+              <div class="pdo-list">
+                @for (cap of port.capabilities; track cap) {
+                  <span class="pdo-chip mono">{{ cap }}</span>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      }
+    </div>
+  </section>
+</div>

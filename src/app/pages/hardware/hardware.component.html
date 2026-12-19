@@ -1,0 +1,252 @@
+<div class="page-grid hw-grid">
+  <div class="hw-header-row">
+    <span class="hw-subtitle">{{ "hardware.ledsSubtitle" | translate }}</span>
+    <button type="button" class="action-btn sm" [disabled]="isLoading" (click)="refreshExtras()">
+      <i class="bi bi-arrow-clockwise"></i>
+      {{ "common.refresh" | translate }}
+    </button>
+  </div>
+
+  <div class="two-col">
+    <!-- Chassis Indicator LEDs -->
+    <section class="app-card">
+      <div class="card-header-row">
+        <div>
+          <h2 class="card-title"><i class="bi bi-lightbulb-fill"></i>{{ "hardware.ledsTitle" | translate }}</h2>
+          <p class="card-subtitle">{{ "hardware.ledsSubtitle" | translate }}</p>
+        </div>
+      </div>
+
+      <div class="page-section-row">
+        <div>
+          <div class="row-title">{{ "hardware.nightMode" | translate }}</div>
+        </div>
+        <label class="toggle-switch">
+          <input
+            type="checkbox"
+            [checked]="hardware.chassisLedNightMode()"
+            (change)="hardware.setChassisNightMode($any($event.target).checked)"
+          />
+          <span class="toggle-track"></span>
+        </label>
+      </div>
+
+      @if (extras) {
+        @for (led of extras.leds; track led.name) {
+          @if (led.supported) {
+            <div class="page-section-row flex-wrap">
+              <div class="row-title">{{ getLedLabelKey(led.name) | translate }}</div>
+              <div class="led-btn-row">
+                <button type="button" class="action-btn sm" (click)="setLed(led.name, 'auto')">
+                  {{ "hardware.ledAuto" | translate }}
+                </button>
+                <button type="button" class="action-btn sm" (click)="setLed(led.name, 'off')">
+                  {{ "hardware.ledOff" | translate }}
+                </button>
+                @for (color of led.colors; track color) {
+                  @if (color === 'white' || color === 'amber') {
+                    <button type="button" class="action-btn sm" (click)="setLed(led.name, color)">
+                      {{ getColorLabelKey(color) | translate }}
+                    </button>
+                  }
+                }
+              </div>
+            </div>
+          }
+        }
+      }
+    </section>
+
+    <!-- Keyboard Backlight -->
+    <section class="app-card">
+      <div class="card-header-row">
+        <div>
+          <h2 class="card-title"><i class="bi bi-keyboard-fill"></i>{{ "hardware.kbBacklightTitle" | translate }}</h2>
+          <p class="card-subtitle">{{ "hardware.kbBacklightSubtitle" | translate }}</p>
+        </div>
+        @if (hardware.kbBacklightSupported()) {
+          <span class="status-pill accent mono">{{ hardware.kbBacklightPercent() }}%</span>
+        }
+      </div>
+
+      @if (!hardware.kbBacklightSupported()) {
+        <div class="empty-state">{{ "common.unsupported" | translate }}</div>
+      } @else {
+        <div class="slider-block">
+          <input
+            type="range"
+            class="modern-slider"
+            min="0"
+            max="100"
+            step="1"
+            [value]="hardware.kbBacklightPercent()"
+            (input)="hardware.setKbBacklightDebounced(+$any($event.target).value)"
+          />
+          <div class="preset-row">
+            @for (val of [0, 25, 50, 75, 100]; track val) {
+              <button
+                type="button"
+                class="action-btn sm"
+                [class.primary]="hardware.kbBacklightPercent() === val"
+                (click)="hardware.setKbBacklight(val, true)"
+              >
+                {{ val }}%
+              </button>
+            }
+          </div>
+        </div>
+
+        <div class="page-section-row">
+          <div class="row-title">{{ "hardware.kbRemember" | translate }}</div>
+          <label class="toggle-switch">
+            <input
+              type="checkbox"
+              [checked]="hardware.kbBacklightRemember()"
+              (change)="hardware.setKbBacklightRemember($any($event.target).checked)"
+            />
+            <span class="toggle-track"></span>
+          </label>
+        </div>
+
+        <div class="page-section-row">
+          <div class="row-title">{{ "hardware.kbAcDcSync" | translate }}</div>
+          <label class="toggle-switch">
+            <input
+              type="checkbox"
+              [checked]="hardware.kbBacklightAcDcSync()"
+              (change)="hardware.setKbBacklightAcDcSync($any($event.target).checked)"
+            />
+            <span class="toggle-track"></span>
+          </label>
+        </div>
+
+        @if (hardware.kbBacklightAcDcSync()) {
+          <div class="acdc-sliders">
+            <div class="acdc-row">
+              <span>{{ "hardware.kbAcLevel" | translate }}</span>
+              <input
+                type="range"
+                class="modern-slider"
+                min="0"
+                max="100"
+                step="5"
+                [value]="hardware.kbBacklightAc()"
+                (input)="hardware.setKbBacklightAc(+$any($event.target).value)"
+              />
+              <span class="mono">{{ hardware.kbBacklightAc() }}%</span>
+            </div>
+            <div class="acdc-row">
+              <span>{{ "hardware.kbDcLevel" | translate }}</span>
+              <input
+                type="range"
+                class="modern-slider"
+                min="0"
+                max="100"
+                step="5"
+                [value]="hardware.kbBacklightDc()"
+                (input)="hardware.setKbBacklightDc(+$any($event.target).value)"
+              />
+              <span class="mono">{{ hardware.kbBacklightDc() }}%</span>
+            </div>
+          </div>
+        }
+      }
+    </section>
+  </div>
+
+  <div class="two-col">
+    <!-- USI Stylus Wireless Charger -->
+    <section class="app-card">
+      <div class="card-header-row">
+        <div>
+          <h2 class="card-title"><i class="bi bi-pen-fill"></i>{{ "hardware.stylusTitle" | translate }}</h2>
+          <p class="card-subtitle">{{ "hardware.stylusSubtitle" | translate }}</p>
+        </div>
+      </div>
+
+      @if (!extras?.stylus_charger?.supported) {
+        <div class="empty-state">{{ "common.unsupported" | translate }}</div>
+      } @else {
+        <div class="kv-grid">
+          <div class="kv-tile">
+            <span class="kv-k">{{ "hardware.stylusState" | translate }}</span>
+            <span class="kv-v mono">{{ extras!.stylus_charger.state || "—" }}</span>
+          </div>
+          <div class="kv-tile">
+            <span class="kv-k">{{ "hardware.stylusBattery" | translate }}</span>
+            <span class="kv-v mono">
+              {{ extras!.stylus_charger.battery_percent !== null ? extras!.stylus_charger.battery_percent + "%" : "—" }}
+            </span>
+          </div>
+          <div class="kv-tile">
+            <span class="kv-k">{{ "hardware.stylusFw" | translate }}</span>
+            <span class="kv-v mono">{{ extras!.stylus_charger.fw_version || "—" }}</span>
+          </div>
+          <div class="kv-tile">
+            <span class="kv-k">{{ "hardware.stylusErrors" | translate }}</span>
+            <span class="kv-v mono">{{ extras!.stylus_charger.errors || "—" }}</span>
+          </div>
+        </div>
+      }
+    </section>
+
+    <!-- Lid & Tablet Mode -->
+    <section class="app-card">
+      <div class="card-header-row">
+        <div>
+          <h2 class="card-title"><i class="bi bi-tablet-landscape-fill"></i>{{ "hardware.switchesTitle" | translate }}</h2>
+          <p class="card-subtitle">{{ "hardware.switchesSubtitle" | translate }}</p>
+        </div>
+      </div>
+
+      @if (!extras?.switches?.supported) {
+        <div class="empty-state">{{ "common.unsupported" | translate }}</div>
+      } @else {
+        <div class="switch-pills">
+          <span class="status-pill" [class.success]="extras!.switches.lid_open === true">
+            {{ "hardware.lidOpen" | translate }}:
+            {{ extras!.switches.lid_open === null ? ("common.na" | translate) : ((extras!.switches.lid_open ? "common.on" : "common.off") | translate) }}
+          </span>
+          <span class="status-pill" [class.warning]="extras!.switches.tablet_mode === true">
+            {{ "hardware.tabletMode" | translate }}:
+            {{ extras!.switches.tablet_mode === null ? ("common.na" | translate) : ((extras!.switches.tablet_mode ? "common.on" : "common.off") | translate) }}
+          </span>
+        </div>
+
+        <div class="angle-form">
+          <label class="angle-field">
+            <span>{{ "hardware.tabletAngle" | translate }}</span>
+            <input type="number" class="modern-input mono" min="100" max="360" [(ngModel)]="angleInput" />
+          </label>
+          <label class="angle-field">
+            <span>{{ "hardware.tabletHys" | translate }}</span>
+            <input type="number" class="modern-input mono" min="0" max="45" [(ngModel)]="hysInput" />
+          </label>
+          <button type="button" class="action-btn primary sm" (click)="applyTabletAngle()">
+            {{ "common.apply" | translate }}
+          </button>
+        </div>
+
+        <div class="preset-row mt-2">
+          <button type="button" class="action-btn sm" (click)="applyTabletAngle(360, 0)">
+            {{ "hardware.disableFlip" | translate }}
+          </button>
+          <button type="button" class="action-btn sm" (click)="applyTabletAngle(180, 20)">
+            {{ "hardware.restoreDefaultAngle" | translate }}
+          </button>
+        </div>
+      }
+    </section>
+  </div>
+
+  <!-- Keyboard Remap Locked Notice -->
+  <section class="app-card locked-card">
+    <div class="locked-row">
+      <i class="bi bi-lock-fill"></i>
+      <div>
+        <div class="row-title">{{ "hardware.remapLockedTitle" | translate }}</div>
+        <div class="row-sub">{{ "hardware.remapLockedDesc" | translate }}</div>
+      </div>
+    </div>
+  </section>
+</div>

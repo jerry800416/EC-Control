@@ -1,0 +1,203 @@
+<div class="page-grid settings-grid">
+  <!-- Appearance & Language -->
+  <section class="app-card">
+    <div class="card-header-row">
+      <h2 class="card-title"><i class="bi bi-palette-fill"></i>{{ "settings.appearanceTitle" | translate }}</h2>
+    </div>
+
+    <div class="page-section-row flex-wrap">
+      <div class="row-title">{{ "theme.label" | translate }}</div>
+      <div class="segmented-control">
+        <button type="button" [class.active]="theme.themeMode() === 'light'" (click)="theme.setTheme('light')">
+          <i class="bi bi-sun-fill"></i>
+          {{ "theme.light" | translate }}
+        </button>
+        <button type="button" [class.active]="theme.themeMode() === 'dark'" (click)="theme.setTheme('dark')">
+          <i class="bi bi-moon-stars-fill"></i>
+          {{ "theme.dark" | translate }}
+        </button>
+        <button type="button" [class.active]="theme.themeMode() === 'system'" (click)="theme.setTheme('system')">
+          <i class="bi bi-display"></i>
+          {{ "theme.system" | translate }}
+        </button>
+      </div>
+    </div>
+
+    <div class="page-section-row flex-wrap">
+      <div class="row-title">{{ "settings.language" | translate }}</div>
+      <select class="modern-select" [ngModel]="i18n.currentLanguage()" (ngModelChange)="changeLanguage($event)">
+        @for (lang of i18n.languages; track lang.code) {
+          <option [value]="lang.code">{{ lang.nativeLabel }}</option>
+        }
+      </select>
+    </div>
+
+    @if (!isLinux) {
+      <div class="page-section-row flex-wrap">
+        <div class="row-title">{{ "settings.zoom" | translate }}</div>
+        <select class="modern-select mono" [ngModel]="zoom" (ngModelChange)="updateZoom($event)">
+          @for (opt of zoomOptions; track opt) {
+            <option [value]="opt">{{ opt }}%</option>
+          }
+        </select>
+      </div>
+    }
+  </section>
+
+  <!-- Startup & Tray -->
+  <section class="app-card">
+    <div class="card-header-row">
+      <h2 class="card-title"><i class="bi bi-rocket-takeoff-fill"></i>{{ "settings.startupTitle" | translate }}</h2>
+    </div>
+
+    <div class="page-section-row">
+      <div class="row-title">{{ "settings.optionFanBoot" | translate }}</div>
+      <label class="toggle-switch">
+        <input type="checkbox" [checked]="fanBoot" (change)="toggleOption('fan_boot', $any($event.target).checked)" />
+        <span class="toggle-track"></span>
+      </label>
+    </div>
+
+    <div class="page-section-row">
+      <div class="row-title">{{ "settings.optionTrayOnExit" | translate }}</div>
+      <label class="toggle-switch">
+        <input type="checkbox" [checked]="trayOnExit" (change)="toggleOption('app_tray', $any($event.target).checked)" />
+        <span class="toggle-track"></span>
+      </label>
+    </div>
+
+    <div class="page-section-row">
+      <div class="row-title">{{ "settings.optionStartInTray" | translate }}</div>
+      <label class="toggle-switch">
+        <input type="checkbox" [checked]="startInTray" (change)="toggleOption('start_app_tray', $any($event.target).checked)" />
+        <span class="toggle-track"></span>
+      </label>
+    </div>
+
+    <div class="page-section-row">
+      <div class="row-title">{{ "settings.optionStartOnBoot" | translate }}</div>
+      <label class="toggle-switch">
+        <input type="checkbox" [checked]="startOnBoot" (change)="toggleOption('app_boot', $any($event.target).checked)" />
+        <span class="toggle-track"></span>
+      </label>
+    </div>
+  </section>
+
+  <!-- AC / DC Auto Fan Profile Switching -->
+  <section class="app-card">
+    <div class="card-header-row">
+      <div>
+        <h2 class="card-title"><i class="bi bi-plug-fill"></i>{{ "settings.acDcTitle" | translate }}</h2>
+        <p class="card-subtitle">{{ "settings.acDcSubtitle" | translate }}</p>
+      </div>
+      <label class="toggle-switch">
+        <input
+          type="checkbox"
+          [checked]="hardware.acDcAutoSwitch()"
+          (change)="hardware.setAcDcAutoSwitch($any($event.target).checked)"
+        />
+        <span class="toggle-track"></span>
+      </label>
+    </div>
+
+    <div class="acdc-grid">
+      <label class="field-box">
+        <span>{{ "settings.acProfile" | translate }}</span>
+        <select
+          class="modern-select"
+          [disabled]="!hardware.acDcAutoSwitch()"
+          [ngModel]="hardware.acFanProfile()"
+          (ngModelChange)="hardware.setAcFanProfile($event)"
+        >
+          @for (t of getFanTargets(); track t) {
+            <option [value]="t">{{ hardware.getProfileDisplayName(t) }}</option>
+          }
+        </select>
+      </label>
+
+      <label class="field-box">
+        <span>{{ "settings.dcProfile" | translate }}</span>
+        <select
+          class="modern-select"
+          [disabled]="!hardware.acDcAutoSwitch()"
+          [ngModel]="hardware.dcFanProfile()"
+          (ngModelChange)="hardware.setDcFanProfile($event)"
+        >
+          @for (t of getFanTargets(); track t) {
+            <option [value]="t">{{ hardware.getProfileDisplayName(t) }}</option>
+          }
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <!-- Temperature Sensors -->
+  <section class="app-card">
+    <div class="card-header-row">
+      <h2 class="card-title"><i class="bi bi-thermometer-half"></i>{{ "settings.sensorsTitle" | translate }}</h2>
+    </div>
+
+    <div class="sub-label">{{ "settings.chooseSensors" | translate }}</div>
+    @if (sensors.length === 0) {
+      <div class="empty-state">{{ "common.na" | translate }}</div>
+    } @else {
+      <div class="sensor-check-grid">
+        @for (sensor of sensors; track sensor; let i = $index) {
+          <label class="sensor-check-item">
+            <input
+              type="checkbox"
+              [checked]="sensorStates[i]"
+              (change)="changeSensor(i, $any($event.target).checked)"
+            />
+            <span>{{ sensor }}</span>
+          </label>
+        }
+      </div>
+    }
+
+    <div class="page-section-row flex-wrap mt-3">
+      <div>
+        <div class="row-title">{{ "settings.fanTempSensor" | translate }}</div>
+        @if (isSensorUnavailable) {
+          <div class="row-warn">{{ "settings.fanTempSensorUnavailableHint" | translate }}</div>
+        }
+      </div>
+      <select
+        class="modern-select"
+        [ngModel]="selectedFanSensor"
+        (ngModelChange)="updateFanTempSensor($event)"
+      >
+        <option value="">{{ "settings.fanTempSensorDefault" | translate }}</option>
+        @for (sensor of sensors; track sensor) {
+          <option [value]="sensor">{{ sensor }}</option>
+        }
+        @if (isSensorUnavailable && selectedFanSensor) {
+          <option [value]="selectedFanSensor">
+            {{ selectedFanSensor }} ({{ "settings.fanTempSensorUnavailable" | translate }})
+          </option>
+        }
+      </select>
+    </div>
+  </section>
+
+  <!-- About & Reset -->
+  <section class="app-card">
+    <div class="card-header-row">
+      <h2 class="card-title"><i class="bi bi-info-circle-fill"></i>{{ "settings.aboutTitle" | translate }}</h2>
+    </div>
+
+    <div class="about-meta">
+      <span class="status-pill accent">{{ "app.name" | translate }}</span>
+      <span class="status-pill">{{ "settings.version" | translate }}: <span class="mono">v{{ appVersion }}</span></span>
+      <span class="status-pill">{{ "settings.board" | translate }}: <span class="mono">{{ hardware.boardName() || ("common.na" | translate) }}</span></span>
+    </div>
+
+    <div class="reset-row">
+      <div class="row-sub">{{ "settings.resetWarning" | translate }}</div>
+      <button type="button" class="action-btn danger sm" (click)="confirmReset()">
+        <i class="bi bi-arrow-counterclockwise"></i>
+        {{ "settings.resetApp" | translate }}
+      </button>
+    </div>
+  </section>
+</div>

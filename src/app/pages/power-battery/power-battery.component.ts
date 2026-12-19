@@ -1,0 +1,227 @@
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from "@angular/core";
+import { FormsModule } from "@angular/forms";
+import { invoke } from "@tauri-apps/api/core";
+import { TranslatePipe } from "../../i18n/translate.pipe";
+import { I18nService } from "../../i18n/i18n.service";
+import { HardwareStateService } from "../../services/hardware-state.service";
+
+interface BatteryInfo {
+  oem_name: string;
+  model: string;
+  chemistry: string;
+  design_capacity_mah: number | null;
+  last_full_mah: number | null;
+  remaining_mah: number | null;
+  health_percent: number | null;
+  cycle_count: number | null;
+  present_voltage_mv: number | null;
+  present_current_ma: number | null;
+  power_watts: number | null;
+  ac_present: boolean | null;
+  soc_percent: number | null;
+  chg_input_current_ma: number | null;
+  flags: string;
+  charge_mode: string;
+  sustainer_state: string;
+  sustainer_lower: number | null;
+  sustainer_upper: number | null;
+  raw_chargecontrol: string;
+}
+
+interface UsbPdPortInfo {
+  port: number;
+  connected: boolean;
+  role: string;
+  state: string;
+  polarity: string;
+  pd_rev: string;
+  voltage_mv: number | null;
+  current_ma: number | null;
+  max_voltage_mv: number | null;
+  max_current_ma: number | null;
+  max_mw: number | null;
+  capabilities: string[];
+  summary: string;
+}
+
+@Component({
+  selector: "app-power-battery",
+  imports: [FormsModule, TranslatePipe],
+  templateUrl: "./power-battery.component.html",
+  styleUrl: "./power-battery.component.scss",
+})
+export class PowerBatteryComponent implements OnInit, OnDestroy {
+  readonly hardware = inject(HardwareStateService);
+  readonly i18n = inject(I18nService);
+  private readonly cdr = inject(ChangeDetectorRef);
+
+  battery: BatteryInfo | null = null;
+  ports: UsbPdPortInfo[] = [];
+  isLoading = false;
+  isApplying = false;
+  showAdvanced = false;
+
+  chargeLimitInput = "";
+  safeModeSelect: "normal" | "idle" = "normal";
+  currentLimitInput = "";
+  chargePriority: "off" | "0" | "1" = "off";
+
+  private refreshTimer?: ReturnType<typeof setInterval>;
+
+  ngOnInit(): void {
+    void this.refreshAll(true);
+    this.refreshTimer = setInterval(() => {
+      if (!this.isApplying) {
+        void this.refreshAll(false);
+      }
+    }, 5000);
+  }
+
+  ngOnDestroy(): void {
+    if (this.refreshTimer) {
+      clearInterval(this.refreshTimer);
+    }
+  }
+
+  async refreshAll(syncInputs: boolean): Promise<void> {
+    if (this.isLoading) return;
+    this.isLoading = true;
+    try {
+      const [batt, pd] = await Promise.all([
+        invoke<BatteryInfo>("get_battery_info").catch(() => null),
+        invoke<UsbPdPortInfo[]>("get_usb_pd_info").catch(() => []),
+      ]);
+      if (batt) {
+        this.battery = batt;
+        if (syncInputs) {
+          this.chargeLimitInput =
+            batt.sustainer_state === "on" && batt.sustainer_upper !== null
+              ? String(batt.sustainer_upper)
+              : "";
+          this.safeModeSelect = batt.charge_mode === "idle" ? "idle" : "normal";
+        }
+      }
+      this.ports = pd;
+    } finally {
+      this.isLoading = false;
+      this.cdr.detectChanges();
+    }
+  }
+
+  setLimitPreset(val: number): void {
+    this.chargeLimitInput = String(val);
+  }
+
+  getSustainerLabel(): string {
+    if (!this.battery) return this.i18n.translate("battery.sustainerUnknown");
+    if (
+      this.battery.sustainer_state === "on" &&
+      this.battery.sustainer_lower !== null &&
+      this.battery.sustainer_upper !== null
+    ) {
+      return `${this.i18n.translate("battery.sustainerOn")} ${this.battery.sustainer_lower}% ~ ${this.battery.sustainer_upper}%`;
+    }
+    if (this.battery.sustainer_state === "off") {
+      return this.i18n.translate("battery.sustainerOff");
+    }
+    return this.i18n.translate("battery.sustainerUnknown");
+  }
+
+  getHealthClass(health: number | null): string {
+    if (health === null) return "";
+    if (health >= 80) return "good";
+    if (health >= 65) return "warn";
+    return "bad";
+  }
+
+  async applyLimit(): Promise<void> {
+    const trimmed = this.chargeLimitInput.trim();
+    const upper = Number(trimmed);
+    if (!/^\d+$/.test(trimmed) || !Number.isInteger(upper) || upper < 5 || upper > 100) {
+      this.hardware.notify("warn", this.i18n.translate("battery.invalidLimit"));
+      return;
+    }
+    await this.runBatteryAction("limit", trimmed);
+  }
+
+  async disableLimit(): Promise<void> {
+    if (!this.battery || this.battery.sustainer_state !== "on") return;
+    await this.runBatteryAction("disable_limit", "");
+  }
+
+  async applySafeMode(): Promise<void> {
+    await this.runBatteryAction("mode", this.safeModeSelect);
+  }
+
+  async applyDischarge(): Promise<void> {
+    await this.runBatteryAction("mode", "discharge");
+  }
+
+  async applyCurrentLimit(): Promise<void> {
+    const trimmed = this.currentLimitInput.trim();
+    const ma = Number(trimmed);
+    if (!/^\d+$/.test(trimmed) || !Number.isInteger(ma) || ma <= 0 || ma > 4294967295) {
+      this.hardware.notify("warn", this.i18n.translate("battery.invalidCurrent"));
+      return;
+    }
+    await this.runBatteryAction("current", trimmed);
+  }
+
+  private async runBatteryAction(
+    action: "limit" | "disable_limit" | "mode" | "current",
+    value: string
+  ): Promise<void> {
+    if (this.isApplying) return;
+    this.isApplying = true;
+    this.cdr.detectChanges();
+    try {
+      const status = await invoke<string>("battery_control", { action, value });
+      if (action === "current") {
+        this.hardware.notify("success", this.i18n.translate("battery.currentSent"));
+      } else {
+        this.hardware.notify(
+          "success",
+          `${this.i18n.translate("battery.ecStatus")} ${status.replace(/\r?\n/g, " · ")}`
+        );
+      }
+      await this.refreshAll(true);
+    } catch (error) {
+      this.hardware.notify("error", `${this.i18n.translate("battery.applyFailed")} ${String(error)}`);
+    } finally {
+      this.isApplying = false;
+      this.cdr.detectChanges();
+    }
+  }
+
+  async setPriority(port: "off" | "0" | "1"): Promise<void> {
+    try {
+      await invoke("set_charge_override", { port });
+      this.chargePriority = port;
+      const label =
+        port === "off"
+          ? this.i18n.translate("power.priorityAuto")
+          : `Port ${port}`;
+      this.hardware.notify("success", `${this.i18n.translate("power.priorityApplied")} ${label}`);
+      await this.refreshAll(false);
+    } catch (error) {
+      this.hardware.notify("error", String(error));
+    }
+  }
+
+  formatVolts(mv: number | null): string {
+    return mv !== null ? `${(mv / 1000).toFixed(2)} V` : this.i18n.translate("common.na");
+  }
+
+  formatAmps(ma: number | null): string {
+    return ma !== null ? `${(ma / 1000).toFixed(2)} A` : this.i18n.translate("common.na");
+  }
+
+  formatWattsFromMvMa(mv: number | null, ma: number | null): string {
+    if (mv === null || ma === null) return this.i18n.translate("common.na");
+    return `${((mv * ma) / 1_000_000).toFixed(1)} W`;
+  }
+
+  formatMaxWatts(mw: number | null): string {
+    return mw !== null ? `${(mw / 1000).toFixed(0)} W` : this.i18n.translate("common.na");
+  }
+}

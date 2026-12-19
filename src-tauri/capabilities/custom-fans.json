@@ -1,0 +1,10 @@
+{
+  "identifier": "custom-fans",
+  "description": "Allow the custom fan window to resize and close after applying a curve",
+  "local": true,
+  "windows": ["Custom_Fans"],
+  "permissions": [
+    "core:window:allow-set-size",
+    "core:window:allow-close"
+  ]
+}

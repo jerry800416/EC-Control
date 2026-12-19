@@ -1,0 +1,195 @@
+<div class="page-grid fan-page-grid">
+  <!-- Interactive Curve Editor -->
+  <section class="app-card">
+    <div class="card-header-row flex-wrap">
+      <div>
+        <h2 class="card-title"><i class="bi bi-graph-up"></i>{{ "fan.curves" | translate }}</h2>
+        <p class="card-subtitle">{{ "fan.editorSubtitle" | translate }}</p>
+      </div>
+
+      <div class="editor-actions">
+        <select
+          class="modern-select"
+          [ngModel]="selectedProfileName"
+          (ngModelChange)="loadCurveProfile($event)"
+        >
+          @for (prof of hardware.profiles(); track prof.id) {
+            <option [value]="prof.name">{{ hardware.getProfileDisplayName(prof.name) }}</option>
+          }
+        </select>
+
+        <button type="button" class="action-btn sm" (click)="saveCurve()">
+          <i class="bi bi-floppy"></i>
+          {{ "common.save" | translate }}
+        </button>
+
+        <button
+          type="button"
+          class="action-btn primary sm"
+          [disabled]="isApplying || hardware.fanBusy() || !hardware.fanExists()"
+          (click)="saveAndApply()"
+        >
+          <i class="bi bi-check2-circle"></i>
+          {{ "fan.saveAndApply" | translate }}
+        </button>
+      </div>
+    </div>
+
+    <div class="curve-canvas">
+      <canvas
+        #curveChart="base-chart"
+        baseChart
+        [data]="curveData"
+        [options]="curveOptions"
+        [type]="'line'"
+      ></canvas>
+    </div>
+
+    <div class="hysteresis-bar">
+      <div class="hys-text">
+        <div class="hys-title">
+          <i class="bi bi-shield-check"></i>
+          {{ "fan.hysteresisTitle" | translate }}
+          <span class="status-pill accent mono">{{ hardware.hysteresisC() }}°C</span>
+        </div>
+        <div class="hys-sub">{{ "fan.hysteresisHint" | translate: { deg: hardware.hysteresisC() } }}</div>
+      </div>
+      <div class="hys-slider">
+        <input
+          type="range"
+          class="modern-slider"
+          min="0"
+          max="5"
+          step="1"
+          [value]="hardware.hysteresisC()"
+          (input)="hardware.setHysteresis(+$any($event.target).value)"
+        />
+      </div>
+    </div>
+  </section>
+
+  <!-- Profile Manager -->
+  <section class="app-card">
+    <div class="card-header-row">
+      <div>
+        <h2 class="card-title"><i class="bi bi-collection"></i>{{ "fan.profiles" | translate }}</h2>
+      </div>
+
+      <div class="add-profile-row">
+        <input
+          type="text"
+          class="modern-input"
+          [placeholder]="'fan.profileName' | translate"
+          [(ngModel)]="newProfileName"
+          (keydown.enter)="createProfile()"
+        />
+        <button type="button" class="action-btn primary sm" (click)="createProfile()">
+          <i class="bi bi-plus-lg"></i>
+          {{ "fan.addProfile" | translate }}
+        </button>
+      </div>
+    </div>
+
+    <div class="profile-list">
+      @for (prof of hardware.profiles(); track prof.id; let i = $index) {
+        <div class="profile-item" [class.active]="prof.name === selectedProfileName">
+          @if (editingIndex === i) {
+            <input
+              type="text"
+              class="modern-input edit-input"
+              [(ngModel)]="editingName"
+              (keydown.enter)="commitRename(i)"
+              (blur)="commitRename(i)"
+            />
+          } @else {
+            <button type="button" class="profile-name-btn" (click)="loadCurveProfile(prof.name)">
+              <span class="profile-name">{{ hardware.getProfileDisplayName(prof.name) }}</span>
+              @if (isBuiltIn(prof.name)) {
+                <span class="status-pill">{{ "fan.builtIn" | translate }}</span>
+              }
+              @if (hardware.selectedMode() === prof.name) {
+                <span class="status-pill success">{{ "common.applied" | translate }}</span>
+              }
+            </button>
+          }
+
+          <div class="profile-item-actions">
+            @if (!isBuiltIn(prof.name)) {
+              <button type="button" class="action-btn sm" (click)="startRename(i, prof.name)">
+                <i class="bi bi-pencil"></i>
+              </button>
+              <button type="button" class="action-btn danger sm" (click)="removeProfile(i)">
+                <i class="bi bi-trash3"></i>
+              </button>
+            }
+          </div>
+        </div>
+      }
+    </div>
+  </section>
+
+  <!-- Live Telemetry Charts -->
+  <section class="app-card">
+    <div class="card-header-row flex-wrap">
+      <div>
+        <h2 class="card-title"><i class="bi bi-activity"></i>{{ "fan.telemetryTitle" | translate }}</h2>
+        <p class="card-subtitle">{{ "fan.telemetrySubtitle" | translate }}</p>
+      </div>
+
+      <div class="telemetry-controls">
+        <select class="modern-select" [(ngModel)]="sampleIntervalMs" (ngModelChange)="onIntervalChange()">
+          <option [ngValue]="1000">{{ "fan.oneSecond" | translate }}</option>
+          <option [ngValue]="5000">5 {{ "fan.seconds" | translate }}</option>
+          <option [ngValue]="10000">10 {{ "fan.seconds" | translate }}</option>
+        </select>
+
+        <button
+          type="button"
+          class="action-btn sm"
+          [class.primary]="!isCollecting"
+          [class.danger]="isCollecting"
+          (click)="toggleCollect()"
+        >
+          <i class="bi" [class.bi-play-fill]="!isCollecting" [class.bi-stop-fill]="isCollecting"></i>
+          {{ (isCollecting ? "fan.stopCollect" : "fan.collectData") | translate }}
+        </button>
+
+        <button type="button" class="action-btn sm" (click)="toggleShowAll()">
+          {{ (showAllData ? "fan.showLastTen" : "fan.showAllData") | translate }}
+        </button>
+
+        <button type="button" class="action-btn sm" (click)="clearTelemetry()">
+          {{ "common.clear" | translate }}
+        </button>
+      </div>
+    </div>
+
+    <div class="telemetry-grid">
+      <div class="chart-box">
+        <div class="chart-box-title">{{ "fan.cpuTemperaturesCelsius" | translate }}</div>
+        <div class="chart-inner">
+          <canvas
+            #tempChart="base-chart"
+            baseChart
+            [data]="tempTelemetryData"
+            [options]="tempTelemetryOptions"
+            [type]="'line'"
+          ></canvas>
+        </div>
+      </div>
+
+      <div class="chart-box">
+        <div class="chart-box-title">{{ "fan.speedRpm" | translate }}</div>
+        <div class="chart-inner">
+          <canvas
+            #rpmChart="base-chart"
+            baseChart
+            [data]="rpmTelemetryData"
+            [options]="rpmTelemetryOptions"
+            [type]="'line'"
+          ></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>

@@ -1,0 +1,248 @@
+<div class="page-grid dashboard-grid">
+  <!-- Hero KPI Row -->
+  <section class="kpi-row">
+    <div class="app-card kpi-card">
+      <div class="kpi-label">
+        <i class="bi bi-thermometer-half"></i>
+        <span>{{ "dashboard.activeTemp" | translate }}</span>
+      </div>
+      <div class="kpi-value metric-value" [class.warm]="(hardware.activeTemp() ?? 0) >= 55" [class.hot]="(hardware.activeTemp() ?? 0) >= 75">
+        {{ hardware.activeTemp() !== null ? hardware.activeTemp() + "°C" : ("common.na" | translate) }}
+      </div>
+      <div class="kpi-foot">{{ "home.cpu" | translate }} / EC</div>
+    </div>
+
+    <div class="app-card kpi-card">
+      <div class="kpi-label">
+        <i class="bi bi-fan"></i>
+        <span>{{ "dashboard.fanSpeed" | translate }}</span>
+      </div>
+      <div class="kpi-value metric-value">
+        {{ hardware.fanRpm() !== null ? hardware.fanRpm() : ("common.na" | translate) }}
+        @if (hardware.fanRpm() !== null) {
+          <span class="kpi-unit">RPM</span>
+        }
+      </div>
+      <div class="kpi-foot">
+        {{ "dashboard.duty" | translate }}:
+        <span class="mono">
+          {{ hardware.activeDuty() !== null ? hardware.activeDuty() + "%" : ("common.na" | translate) }}
+        </span>
+      </div>
+    </div>
+
+    <div class="app-card kpi-card">
+      <div class="kpi-label">
+        <i class="bi bi-speedometer"></i>
+        <span>{{ "dashboard.fanMode" | translate }}</span>
+      </div>
+      <div class="kpi-value mode-value">
+        {{ hardware.getProfileDisplayName(hardware.selectedMode()) }}
+      </div>
+      <div class="kpi-foot">
+        @if (hardware.usingEcAutoFallback()) {
+          <span class="text-warning">{{ "dashboard.ecAutoFallback" | translate }}</span>
+        } @else if (hardware.acDcAutoSwitch()) {
+          {{ "dashboard.acDcRule" | translate }}
+        } @else {
+          {{ "fan.hysteresisTitle" | translate }}: {{ hardware.hysteresisC() }}°C
+        }
+      </div>
+    </div>
+
+    <div class="app-card kpi-card">
+      <div class="kpi-label">
+        <i class="bi" [class.bi-plug-fill]="hardware.acPresent() === true" [class.bi-battery-half]="hardware.acPresent() !== true"></i>
+        <span>{{ "dashboard.powerStatus" | translate }}</span>
+      </div>
+      <div class="kpi-value metric-value">
+        {{ hardware.batterySoc() !== null ? hardware.batterySoc() + "%" : ("common.na" | translate) }}
+      </div>
+      <div class="kpi-foot">
+        @if (hardware.acPresent() === true) {
+          {{ "power.acConnected" | translate }}
+        } @else if (hardware.acPresent() === false) {
+          {{ "power.onBattery" | translate }}
+        } @else {
+          {{ "common.na" | translate }}
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- Fan Mode Selector Card -->
+  <section class="app-card">
+    <div class="card-header-row">
+      <div>
+        <h2 class="card-title"><i class="bi bi-fan"></i>{{ "dashboard.fanMode" | translate }}</h2>
+        <p class="card-subtitle">{{ "fan.editorSubtitle" | translate }}</p>
+      </div>
+      <a class="action-btn sm" routerLink="/fan-curves">
+        <i class="bi bi-graph-up"></i>
+        {{ "nav.fanCurves" | translate }}
+      </a>
+    </div>
+
+    <div class="mode-grid">
+      <button
+        type="button"
+        class="mode-btn mode-auto"
+        [class.active]="hardware.selectedMode() === 'Auto' && !hardware.usingEcAutoFallback()"
+        [disabled]="hardware.fanBusy() || !hardware.fanExists()"
+        (click)="hardware.setFanMode('auto')"
+      >
+        <i class="bi bi-wind"></i>
+        <span>{{ "home.auto" | translate }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="mode-btn mode-off"
+        [class.active]="hardware.selectedMode() === 'Off'"
+        [disabled]="hardware.fanBusy() || !hardware.fanExists()"
+        (click)="hardware.setFanMode('off')"
+      >
+        <i class="bi bi-pause-circle"></i>
+        <span>{{ "home.off" | translate }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="mode-btn mode-max"
+        [class.active]="hardware.selectedMode() === 'Max'"
+        [disabled]="hardware.fanBusy() || !hardware.fanExists()"
+        (click)="hardware.setFanMode('max')"
+      >
+        <i class="bi bi-lightning-charge-fill"></i>
+        <span>{{ "home.max" | translate }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="mode-btn mode-custom"
+        [class.active]="isCustomModeActive()"
+        [disabled]="hardware.fanBusy() || !hardware.fanExists() || hardware.profiles().length === 0"
+        (click)="clickCustom()"
+      >
+        <i class="bi bi-sliders2"></i>
+        <span>{{ "home.custom" | translate }}</span>
+      </button>
+    </div>
+
+    @if (hardware.profiles().length > 0) {
+      <div class="profiles-strip">
+        <span class="strip-label">{{ "dashboard.quickProfiles" | translate }}</span>
+        <div class="chip-row">
+          @for (prof of hardware.profiles(); track prof.id) {
+            <button
+              type="button"
+              class="profile-chip"
+              [class.active]="hardware.selectedMode() === prof.name"
+              [disabled]="hardware.fanBusy() || !hardware.fanExists()"
+              (click)="hardware.applyCustomProfile(prof.name, prof.array)"
+            >
+              {{ hardware.getProfileDisplayName(prof.name) }}
+            </button>
+          }
+        </div>
+      </div>
+    }
+  </section>
+
+  <!-- Lower Split Grid: 4 Thermal Sensors + Quick Controls -->
+  <section class="lower-grid">
+    <div class="app-card">
+      <div class="card-header-row">
+        <div>
+          <h2 class="card-title"><i class="bi bi-thermometer-sun"></i>{{ "dashboard.sensorsTitle" | translate }}</h2>
+          <p class="card-subtitle">{{ "dashboard.sensorsSubtitle" | translate }}</p>
+        </div>
+      </div>
+
+      @if (hardware.sensors().length === 0) {
+        <div class="empty-state">{{ "common.na" | translate }}</div>
+      } @else {
+        <div class="sensor-list">
+          @for (sensor of hardware.sensors(); track sensor.name) {
+            <div class="sensor-row">
+              <div class="sensor-meta">
+                <span class="sensor-name">{{ sensor.name }}</span>
+                <span class="sensor-temp mono" [class]="getTempLevel(sensor.temp_c)">{{ sensor.temp_c }}°C</span>
+              </div>
+              <div class="sensor-bar-track">
+                <div
+                  class="sensor-bar-fill"
+                  [class]="getTempLevel(sensor.temp_c)"
+                  [style.width.%]="getTempPercent(sensor.temp_c)"
+                ></div>
+              </div>
+            </div>
+          }
+        </div>
+      }
+    </div>
+
+    <div class="app-card">
+      <div class="card-header-row">
+        <div>
+          <h2 class="card-title"><i class="bi bi-stars"></i>{{ "dashboard.quickControls" | translate }}</h2>
+          <p class="card-subtitle">{{ "dashboard.quickControlsSubtitle" | translate }}</p>
+        </div>
+      </div>
+
+      <div class="page-section-row">
+        <div class="quick-info">
+          <div class="quick-label">{{ "hardware.kbBacklightTitle" | translate }}</div>
+          <div class="quick-sub">
+            @if (hardware.kbBacklightSupported()) {
+              <span class="mono">{{ hardware.kbBacklightPercent() }}%</span>
+            } @else {
+              {{ "common.unsupported" | translate }}
+            }
+          </div>
+        </div>
+        <div class="quick-slider-wrap">
+          <input
+            type="range"
+            class="modern-slider"
+            min="0"
+            max="100"
+            step="5"
+            [disabled]="!hardware.kbBacklightSupported()"
+            [value]="hardware.kbBacklightPercent()"
+            (input)="hardware.setKbBacklightDebounced(+$any($event.target).value)"
+          />
+        </div>
+      </div>
+
+      <div class="page-section-row">
+        <div class="quick-info">
+          <div class="quick-label">{{ "hardware.nightMode" | translate }}</div>
+          <div class="quick-sub">{{ "hardware.ledsSubtitle" | translate }}</div>
+        </div>
+        <label class="toggle-switch">
+          <input
+            type="checkbox"
+            [checked]="hardware.chassisLedNightMode()"
+            (change)="hardware.setChassisNightMode($any($event.target).checked)"
+          />
+          <span class="toggle-track"></span>
+        </label>
+      </div>
+
+      <div class="page-section-row">
+        <div class="quick-info">
+          <div class="quick-label">{{ "dashboard.acDcRule" | translate }}</div>
+          <div class="quick-sub">
+            @if (hardware.acDcAutoSwitch()) {
+              AC: {{ hardware.getProfileDisplayName(hardware.acFanProfile()) }} · DC: {{ hardware.getProfileDisplayName(hardware.dcFanProfile()) }}
+            } @else {
+              {{ "common.disabled" | translate }}
+            }
+          </div>
+        </div>
+        <a class="action-btn sm" routerLink="/settings">{{ "dashboard.manageInSettings" | translate }}</a>
+      </div>
+    </div>
+  </section>
+</div>

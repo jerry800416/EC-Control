@@ -1,0 +1,48 @@
+<div class="diag-layout">
+  <aside class="app-card diag-list-card">
+    @for (group of groups; track group.titleKey) {
+      <div class="diag-group">
+        <div class="diag-group-title">{{ group.titleKey | translate }}</div>
+        @for (item of group.items; track item.value) {
+          <button
+            type="button"
+            class="diag-item"
+            [class.active]="selected === item.value"
+            [disabled]="isDisabled(item)"
+            (click)="loadSelected(item.value)"
+          >
+            {{ item.labelKey | translate }}
+          </button>
+        }
+      </div>
+    }
+  </aside>
+
+  <section class="app-card diag-viewer-card">
+    <div class="viewer-toolbar">
+      <div class="viewer-title">{{ selected }}</div>
+      <div class="viewer-actions">
+        <button type="button" class="action-btn sm" [disabled]="isLoading" (click)="loadSelected(selected)">
+          <i class="bi bi-arrow-clockwise"></i>
+          {{ "common.refresh" | translate }}
+        </button>
+        <button type="button" class="action-btn sm" (click)="copyOutput()">
+          <i class="bi bi-clipboard"></i>
+          {{ "a11y.copy" | translate }}
+        </button>
+        <button type="button" class="action-btn sm" (click)="saveOutput()">
+          <i class="bi bi-download"></i>
+          {{ "diagnostics.saveToFiles" | translate }}
+        </button>
+        @if (selected === "Application Log") {
+          <button type="button" class="action-btn danger sm" (click)="clearAppLog()">
+            <i class="bi bi-trash3"></i>
+            {{ "diagnostics.clearLog" | translate }}
+          </button>
+        }
+      </div>
+    </div>
+
+    <pre class="viewer-pre mono selectable-text">{{ output }}</pre>
+  </section>
+</div>

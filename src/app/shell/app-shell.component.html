@@ -1,0 +1,102 @@
+<div class="shell-layout">
+  <aside class="shell-sidebar">
+    <div class="brand">
+      <div class="brand-logo">
+        <img class="brand-logo-img" src="assets/app-icon.png" [alt]="'app.name' | translate" />
+      </div>
+      <div class="brand-text">
+        <div class="brand-title">{{ "app.name" | translate }}</div>
+        <div class="brand-meta">
+          <span class="board-badge">{{ hardware.boardName() || "EC" }}</span>
+        </div>
+      </div>
+    </div>
+
+    <nav class="shell-nav">
+      @for (item of navItems; track item.path) {
+        <a
+          class="nav-item"
+          [routerLink]="item.path"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: item.exact }"
+        >
+          <i class="bi {{ item.icon }}"></i>
+          <span>{{ item.labelKey | translate }}</span>
+        </a>
+      }
+    </nav>
+
+    <div class="sidebar-footer">
+      <button type="button" class="theme-chip" (click)="theme.cycleTheme()">
+        <i class="bi {{ getThemeIcon() }}"></i>
+        <span>{{ getThemeLabelKey() | translate }}</span>
+      </button>
+
+      <div class="footer-status">
+        <span class="power-dot" [class.ac]="hardware.acPresent() === true" [class.dc]="hardware.acPresent() === false"></span>
+        <span>
+          @if (hardware.acPresent() === true) {
+            {{ "power.acConnected" | translate }}
+          } @else if (hardware.acPresent() === false) {
+            {{ "power.onBattery" | translate }}
+          } @else {
+            v{{ appVersion }}
+          }
+        </span>
+        @if (hardware.batterySoc() !== null) {
+          <span class="mono ms-auto">{{ hardware.batterySoc() }}%</span>
+        }
+      </div>
+    </div>
+  </aside>
+
+  <div class="shell-main">
+    <header class="shell-header">
+      <h1 class="header-title">{{ currentTitleKey | translate }}</h1>
+
+      <div class="header-pills">
+        <span class="status-pill" [class.warning]="(hardware.activeTemp() ?? 0) >= 65" [class.danger]="(hardware.activeTemp() ?? 0) >= 80">
+          <i class="bi bi-thermometer-half"></i>
+          <span class="mono">
+            {{ hardware.activeTemp() !== null ? hardware.activeTemp() + "°C" : ("common.na" | translate) }}
+          </span>
+        </span>
+        <span class="status-pill">
+          <i class="bi bi-fan"></i>
+          <span class="mono">
+            {{ hardware.fanRpm() !== null ? hardware.fanRpm() + " RPM" : ("common.na" | translate) }}
+          </span>
+        </span>
+        <span class="status-pill accent">
+          <i class="bi bi-speedometer"></i>
+          <span>{{ hardware.getProfileDisplayName(hardware.selectedMode()) }}</span>
+          @if (hardware.activeDuty() !== null) {
+            <span class="mono">{{ hardware.activeDuty() }}%</span>
+          }
+        </span>
+      </div>
+    </header>
+
+    @if (!hardware.ecConnected()) {
+      <div class="ec-warning">
+        <i class="bi bi-exclamation-triangle-fill"></i>
+        <span>{{ "home.ectoolMissing" | translate }}</span>
+      </div>
+    }
+
+    <main class="shell-content">
+      <router-outlet></router-outlet>
+    </main>
+  </div>
+
+  @if (hardware.toasts().length > 0) {
+    <div class="toast-stack">
+      @for (toast of hardware.toasts(); track toast.id) {
+        <div class="toast-item" [class]="toast.type" (click)="hardware.dismissToast(toast.id)">
+          <i class="bi {{ getToastIcon(toast.type) }}"></i>
+          <span class="toast-text">{{ toast.message }}</span>
+        </div>
+      }
+    </div>
+  }
+</div>
