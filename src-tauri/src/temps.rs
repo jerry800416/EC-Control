@@ -13,20 +13,29 @@ fn get_temp_sys() -> Option<u16> {
   None
 }
 
+fn parse_temp_line(line: &str) -> Option<(String, u16)> {
+  let (prefix, celsius) = line.split_once(" K (=")?;
+  let (celsius, _) = celsius.split_once(" C)")?;
+  let kelvin = prefix.split_whitespace().last()?;
+  kelvin.parse::<u16>().ok()?;
+  let name = prefix.strip_suffix(kelvin)?.trim();
+  let temperature = celsius.trim().parse::<u16>().ok()?;
+  if name.is_empty() || temperature > 125 {
+    return None;
+  }
+  Some((name.to_string(), temperature))
+}
+
 pub fn parse_ec_temps(output: &str) -> Vec<(String, u16)> {
+  output.lines().filter_map(parse_temp_line).collect()
+}
+
+pub fn parse_ec_temp_lines(output: &str) -> Vec<(String, String)> {
   output
     .lines()
     .filter_map(|line| {
-      let (prefix, celsius) = line.split_once(" K (=")?;
-      let (celsius, _) = celsius.split_once(" C)")?;
-      let kelvin = prefix.split_whitespace().last()?;
-      kelvin.parse::<u16>().ok()?;
-      let name = prefix.strip_suffix(kelvin)?.trim();
-      let temperature = celsius.trim().parse::<u16>().ok()?;
-      if name.is_empty() || temperature > 125 {
-        return None;
-      }
-      Some((name.to_string(), temperature))
+      let (name, _) = parse_temp_line(line)?;
+      Some((name, line.trim_end().to_string()))
     })
     .collect()
 }

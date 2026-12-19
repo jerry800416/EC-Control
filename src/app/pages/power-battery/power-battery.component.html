@@ -125,11 +125,15 @@
         <button type="button" class="action-btn primary sm" [disabled]="isApplying" (click)="applyLimit()">
           {{ "power.applyLimit" | translate }}
         </button>
-        @if (battery?.sustainer_state === "on") {
-          <button type="button" class="action-btn danger sm" [disabled]="isApplying" (click)="disableLimit()">
-            {{ "battery.disableLimit" | translate }}
-          </button>
-        }
+        <button
+          type="button"
+          class="action-btn sm"
+          [class.danger]="battery?.sustainer_state === 'on'"
+          [disabled]="isApplying"
+          (click)="disableLimit()"
+        >
+          {{ "battery.disableLimit" | translate }}
+        </button>
       </div>
     </div>
 

@@ -265,13 +265,9 @@ async fn execute(
 
 #[tauri::command]
 async fn get_sensors(handle: tauri::AppHandle) -> String {
-    let output = execute::execute_ectool_with_retry(
-        &handle,
-        vec!["temps".to_string(), "all".to_string()],
-        "temps",
-    )
-    .await
-    .unwrap_or_default();
+    let output = execute::execute_ectool_temps(&handle)
+        .await
+        .unwrap_or_default();
     temps::parse_ec_temps(&output)
         .into_iter()
         .map(|(name, _)| name)
@@ -526,13 +522,7 @@ fn clear_app_log(app: AppHandle) -> Result<String, String> {
 
 #[tauri::command]
 async fn get_temps(handle: tauri::AppHandle) -> Option<u16> {
-    let temps = execute::execute_ectool_with_retry(
-        &handle,
-        helper::to_vec_string(vec!["temps", "all"]),
-        "temps",
-    )
-    .await
-    .ok()?;
+    let temps = execute::execute_ectool_temps(&handle).await.ok()?;
     let sensors = local_storage("get", "sensor_selection", "");
     let selected = local_storage("get", "fan_temp_sensor", "");
     temps::get_temp(&temps, &sensors, &selected)
@@ -705,13 +695,8 @@ async fn get_dashboard_telemetry(
     handle: tauri::AppHandle,
     include_power: Option<bool>,
 ) -> hardware::DashboardTelemetry {
-    let temps_res = execute::execute_ectool_with_retry(
-        &handle,
-        helper::to_vec_string(vec!["temps", "all"]),
-        "temps",
-    )
-    .await;
-    let ec_connected = temps_res.is_ok();
+    let temps_res = execute::execute_ectool_temps(&handle).await;
+    let temps_ok = temps_res.is_ok();
     let temps_out = temps_res.unwrap_or_default();
     let parsed_sensors = temps::parse_ec_temps(&temps_out);
     let sensors = parsed_sensors
@@ -722,13 +707,14 @@ async fn get_dashboard_telemetry(
     let selected_sensor = local_storage("get", "fan_temp_sensor", "");
     let active_temp = temps::get_temp(&temps_out, &selection, &selected_sensor);
 
-    let rpm_out = execute::execute_ectool_with_retry(
+    let rpm_res = execute::execute_ectool_with_retry(
         &handle,
         helper::to_vec_string(vec!["pwmgetfanrpm", "all"]),
         "fan",
     )
-    .await
-    .unwrap_or_default();
+    .await;
+    let ec_connected = temps_ok || rpm_res.is_ok();
+    let rpm_out = rpm_res.unwrap_or_default();
     let (fan_exists, fan_rpm) = hardware::parse_fan_zero_rpm(&rpm_out);
 
     let (
@@ -790,25 +776,33 @@ async fn get_dashboard_telemetry(
 
 #[tauri::command]
 async fn get_battery_info(handle: tauri::AppHandle) -> Result<hardware::BatteryInfo, String> {
-    let battery_out = execute::execute_ectool_with_retry(
+    let battery_res = execute::execute_ectool_with_retry(
         &handle,
         helper::to_vec_string(vec!["battery"]),
         "battery",
     )
-    .await?;
-    let chargestate_out = execute::execute_ectool_with_retry(
+    .await;
+    let chargestate_res = execute::execute_ectool_with_retry(
         &handle,
         helper::to_vec_string(vec!["chargestate", "show"]),
         "battery",
     )
-    .await
-    .unwrap_or_default();
-    let chargecontrol_out = execute::execute_battery(
+    .await;
+    let chargecontrol_res = execute::execute_battery(
         &handle,
         helper::to_vec_string(vec!["chargecontrol"]),
     )
-    .await
-    .unwrap_or_default();
+    .await;
+    if battery_res.is_err() && chargestate_res.is_err() && chargecontrol_res.is_err() {
+        return Err(battery_res
+            .err()
+            .or_else(|| chargestate_res.err())
+            .or_else(|| chargecontrol_res.err())
+            .unwrap_or_else(|| "Failed to read battery info".to_string()));
+    }
+    let battery_out = battery_res.unwrap_or_default();
+    let chargestate_out = chargestate_res.unwrap_or_default();
+    let chargecontrol_out = chargecontrol_res.unwrap_or_default();
     Ok(hardware::parse_battery_info(
         &battery_out,
         &chargestate_out,
@@ -843,32 +837,32 @@ async fn get_usb_pd_info(handle: tauri::AppHandle) -> Result<Vec<hardware::UsbPd
         "pd",
     )
     .await?;
-    let c0_out = execute::execute_program(
+    let c0_out = execute::execute_ectool_with_retry(
         &handle,
-        "ectool",
         helper::to_vec_string(vec!["typecstatus", "0"]),
-        true,
+        "pd",
     )
-    .await;
-    let c1_out = execute::execute_program(
+    .await
+    .unwrap_or_default();
+    let c1_out = execute::execute_ectool_with_retry(
         &handle,
-        "ectool",
         helper::to_vec_string(vec!["typecstatus", "1"]),
-        true,
+        "pd",
     )
-    .await;
+    .await
+    .unwrap_or_default();
     Ok(hardware::parse_usb_pd_ports(&usbpdpower_out, &c0_out, &c1_out))
 }
 
 #[tauri::command]
 async fn get_kb_backlight(handle: tauri::AppHandle) -> hardware::KbBacklightInfo {
-    let out = execute::execute_program(
+    let out = execute::execute_ectool_with_retry(
         &handle,
-        "ectool",
         helper::to_vec_string(vec!["pwmgetkblight"]),
-        true,
+        "keyboard",
     )
-    .await;
+    .await
+    .unwrap_or_default();
     hardware::parse_kb_backlight(&out)
 }
 
@@ -971,50 +965,50 @@ async fn set_all_chassis_leds(handle: tauri::AppHandle, mode: String) -> Result<
 
 #[tauri::command]
 async fn get_hardware_extras(handle: tauri::AppHandle) -> hardware::HardwareExtras {
-    let kb_out = execute::execute_program(
+    let kb_out = execute::execute_ectool_with_retry(
         &handle,
-        "ectool",
         helper::to_vec_string(vec!["pwmgetkblight"]),
-        true,
+        "keyboard",
     )
-    .await;
+    .await
+    .unwrap_or_default();
     let kb_backlight = hardware::parse_kb_backlight(&kb_out);
 
     let mut leds = Vec::new();
     for name in ["power", "left", "right"] {
-        let out = execute::execute_program(
+        let out = execute::execute_ectool_with_retry(
             &handle,
-            "ectool",
             vec!["led".to_string(), name.to_string(), "query".to_string()],
-            true,
+            "led",
         )
-        .await;
+        .await
+        .unwrap_or_default();
         leds.push(hardware::parse_led_query(name, &out));
     }
 
-    let pchg_out = execute::execute_program(
+    let pchg_out = execute::execute_ectool_with_retry(
         &handle,
-        "ectool",
         helper::to_vec_string(vec!["pchg", "0"]),
-        true,
+        "hardware",
     )
-    .await;
+    .await
+    .unwrap_or_default();
     let stylus_charger = hardware::parse_stylus_charger(&pchg_out);
 
-    let switches_out = execute::execute_program(
+    let switches_out = execute::execute_ectool_with_retry(
         &handle,
-        "ectool",
         helper::to_vec_string(vec!["mkbpget", "switches"]),
-        true,
+        "switches",
     )
-    .await;
-    let angle_out = execute::execute_program(
+    .await
+    .unwrap_or_default();
+    let angle_out = execute::execute_ectool_with_retry(
         &handle,
-        "ectool",
         helper::to_vec_string(vec!["motionsense", "tablet_mode_angle"]),
-        true,
+        "switches",
     )
-    .await;
+    .await
+    .unwrap_or_default();
     let switches = hardware::parse_switches_info(&switches_out, &angle_out);
 
     hardware::HardwareExtras {
@@ -1117,12 +1111,11 @@ async fn battery_control(handle: tauri::AppHandle, action: String, value: String
     let arguments = get_battery_arguments(&action, &value)?;
     let output = execute::execute_battery(&handle, arguments).await?;
     if matches!(action.as_str(), "limit" | "disable_limit" | "mode") {
-        if action == "limit" {
-            let _ = tauri::async_runtime::spawn_blocking(|| {
-                std::thread::sleep(std::time::Duration::from_millis(350));
-            })
-            .await;
-        }
+        let settle_ms = if action == "limit" { 350 } else { 150 };
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            std::thread::sleep(std::time::Duration::from_millis(settle_ms));
+        })
+        .await;
         let status = execute::execute_battery(&handle, vec!["chargecontrol".to_string()]).await?;
         if let Err(error) = verify_battery_status(&action, &value, &status) {
             app_log::error(
@@ -1212,12 +1205,7 @@ async fn transfer_fan_curves(
     }
     let saved = serde_json::to_string(&profiles).map_err(|error| error.to_string())?;
     let main = app.get_webview_window("main").ok_or("Main window is unavailable")?;
-    let output = execute::execute_ectool_with_retry(
-        &app,
-        helper::to_vec_string(vec!["temps", "all"]),
-        "temps",
-    )
-    .await?;
+    let output = execute::execute_ectool_temps(&app).await?;
     let selection = local_storage("get", "sensor_selection", "");
     let sensor = local_storage("get", "fan_temp_sensor", "");
     let temp = temps::get_temp(&output, &selection, &sensor).ok_or_else(|| {

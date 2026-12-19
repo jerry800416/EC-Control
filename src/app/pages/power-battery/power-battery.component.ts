@@ -76,7 +76,7 @@ export class PowerBatteryComponent implements OnInit, OnDestroy {
       if (!this.isApplying) {
         void this.refreshAll(false);
       }
-    }, 5000);
+    }, 8000);
   }
 
   ngOnDestroy(): void {
@@ -100,13 +100,25 @@ export class PowerBatteryComponent implements OnInit, OnDestroy {
           invoke<UsbPdPortInfo[]>("get_usb_pd_info").catch(() => []),
         ]);
         if (batt) {
-          this.battery = batt;
+          const prev = this.battery;
+          const next =
+            !force && !batt.raw_chargecontrol && prev?.raw_chargecontrol
+              ? {
+                  ...batt,
+                  charge_mode: prev.charge_mode,
+                  sustainer_state: prev.sustainer_state,
+                  sustainer_lower: prev.sustainer_lower,
+                  sustainer_upper: prev.sustainer_upper,
+                  raw_chargecontrol: prev.raw_chargecontrol,
+                }
+              : batt;
+          this.battery = next;
           if (syncInputs) {
             this.chargeLimitInput =
-              batt.sustainer_state === "on" && batt.sustainer_upper !== null
-                ? String(batt.sustainer_upper)
+              next.sustainer_state === "on" && next.sustainer_upper !== null
+                ? String(next.sustainer_upper)
                 : "";
-            this.safeModeSelect = batt.charge_mode === "idle" ? "idle" : "normal";
+            this.safeModeSelect = next.charge_mode === "idle" ? "idle" : "normal";
           }
         }
         this.ports = pd;
@@ -203,7 +215,6 @@ export class PowerBatteryComponent implements OnInit, OnDestroy {
   }
 
   async disableLimit(): Promise<void> {
-    if (!this.battery || this.battery.sustainer_state !== "on") return;
     await this.runBatteryAction("disable_limit", "");
   }
 
@@ -234,6 +245,15 @@ export class PowerBatteryComponent implements OnInit, OnDestroy {
     this.cdr.detectChanges();
     try {
       const status = await invoke<string>("battery_control", { action, value });
+      if (action === "disable_limit") {
+        this.chargeLimitInput = "";
+        if (this.battery) {
+          this.battery.sustainer_state = "off";
+          this.battery.sustainer_lower = null;
+          this.battery.sustainer_upper = null;
+        }
+        this.cdr.detectChanges();
+      }
       if (action === "current") {
         this.hardware.notify("success", this.i18n.translate("battery.currentSent"));
       } else {

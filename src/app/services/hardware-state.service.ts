@@ -304,8 +304,23 @@ export class HardwareStateService {
     }
     this.tickTimer = setInterval(() => {
       this.tickCount += 1;
-      void this.runTick(this.tickCount % 5 === 0);
-    }, 1000);
+      void this.runTick(this.tickCount % 3 === 0);
+    }, 2000);
+  }
+
+  private isTransientEcError(error: unknown): boolean {
+    const lower = String(error ?? "").toLowerCase();
+    return (
+      lower.includes("errno 4d5") ||
+      lower.includes("0x4d5") ||
+      lower.includes("error_retry") ||
+      lower.includes("ec result 255") ||
+      lower.includes("ec_res_busy") ||
+      lower.includes("ec_res_in_progress") ||
+      lower.includes("ec_res_timeout") ||
+      lower.includes("timed out") ||
+      lower.includes("timeout")
+    );
   }
 
   private async runTick(includePower: boolean): Promise<void> {
@@ -406,11 +421,20 @@ export class HardwareStateService {
             "fan",
             `Temperature unavailable for ${this.consecutiveTempMisses} consecutive ticks; temporarily switching to EC Auto`
           );
-          await invoke("set_fan_mode", { mode: "auto" });
-          this.usingEcAutoFallback.set(true);
-          this.selectedMode.set("Auto");
-          this.activeDuty.set(null);
-          this.updateTrayTooltipNow();
+          try {
+            await invoke("set_fan_mode", { mode: "auto" });
+            this.usingEcAutoFallback.set(true);
+            this.selectedMode.set("Auto");
+            this.activeDuty.set(null);
+            this.consecutiveFanErrors = 0;
+            this.updateTrayTooltipNow();
+          } catch (fallbackError) {
+            this.logEvent(
+              "WARN",
+              "fan",
+              `Temporary fallback to EC Auto failed; keeping custom curve armed: ${String(fallbackError)}`
+            );
+          }
         }
         return;
       }
@@ -449,6 +473,30 @@ export class HardwareStateService {
           "fan",
           `Custom fan tick failed (${this.consecutiveFanErrors}/${this.maxFanErrorsBeforeFallback}); keeping custom curve: ${String(error)}`
         );
+        return;
+      }
+      if (this.isTransientEcError(error)) {
+        if (!this.usingEcAutoFallback()) {
+          this.logEvent(
+            "WARN",
+            "fan",
+            `Custom fan "${this.customProfileName}" hit ${this.consecutiveFanErrors} transient EC busy errors; temporarily switching to EC Auto until EC responds`
+          );
+          try {
+            await invoke("set_fan_mode", { mode: "auto" });
+            this.usingEcAutoFallback.set(true);
+            this.selectedMode.set("Auto");
+            this.activeDuty.set(null);
+            this.updateTrayTooltipNow();
+          } catch (fallbackError) {
+            this.logEvent(
+              "WARN",
+              "fan",
+              `Temporary fallback to EC Auto failed; keeping custom curve armed: ${String(fallbackError)}`
+            );
+          }
+        }
+        this.consecutiveFanErrors = 0;
         return;
       }
       this.consecutiveFanErrors = 0;
@@ -635,9 +683,17 @@ export class HardwareStateService {
         this.fanArray = [...array];
         this.customProfileName = profileName;
         this.usingEcAutoFallback.set(true);
-        await invoke("set_fan_mode", { mode: "auto" });
-        this.selectedMode.set("Auto");
-        this.activeDuty.set(null);
+        try {
+          await invoke("set_fan_mode", { mode: "auto" });
+          this.selectedMode.set("Auto");
+          this.activeDuty.set(null);
+        } catch (fallbackError) {
+          this.logEvent(
+            "WARN",
+            "fan",
+            `Temporary fallback to EC Auto failed while arming "${profileName}": ${String(fallbackError)}`
+          );
+        }
         this.notify("warn", this.i18n.translate("settings.fanTempSensorUnavailableHint"));
         return false;
       }
