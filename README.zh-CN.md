@@ -10,7 +10,7 @@
 
 Windows 10 / 11 · Tauri 2 + Rust · Angular 22 · 深浅主题切换 · 繁體中文 / 简体中文 / English
 
-🌐 [繁體中文](README.md) · **简体中文** · [English](README.en.md)
+🌐 [English](README.md) · [繁體中文](README.zh-TW.md) · **简体中文**
 
 </div>
 
@@ -209,9 +209,9 @@ npm run tauri build
 
 ```text
 .
-├── README.md                 # 繁體中文說明文件
+├── README.md                 # English documentation（默认首页）
+├── README.zh-TW.md           # 繁體中文說明文件
 ├── README.zh-CN.md           # 简体中文说明文件
-├── README.en.md              # English documentation
 ├── docs/
 │   └── screenshots/
 │       ├── zh-TW/            # 繁體中文實機介面截圖

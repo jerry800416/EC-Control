@@ -2,251 +2,251 @@
 
 <img src="src/assets/app-icon.png" width="96" height="96" alt="EC Control" />
 
-# EC Control（EC 控制中心）
+# EC Control
 
-**專為 Chromebook 改裝 Windows 系統（ChromeOS EC）打造的散熱、電源與硬體控制中心**
+**A thermal, power, and hardware control center built for Chromebooks running Windows (ChromeOS EC)**
 
-針對 **HP Elite Dragonfly Chromebook（`redrix`）** 深度最佳化與實機驗證
+Deeply optimized and hardware-verified on the **HP Elite Dragonfly Chromebook (`redrix`)**
 
-Windows 10 / 11 · Tauri 2 + Rust · Angular 22 · 深淺主題切換 · 繁體中文 / 简体中文 / English
+Windows 10 / 11 · Tauri 2 + Rust · Angular 22 · Dark / Light Themes · 繁體中文 / 简体中文 / English
 
-🌐 **繁體中文** · [简体中文](README.zh-CN.md) · [English](README.en.md)
+🌐 **English** · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md)
 
 </div>
 
 ---
 
-## 設計初衷與硬體相容性
+## Design Purpose & Hardware Compatibility
 
-改裝 Windows 的 Chromebook 仍仰賴內建的 ChromeOS 嵌入式控制器（Embedded Controller, EC）負責風扇調速、充電邏輯、鍵盤背光、機身指示燈與翻轉感測；這些功能無法透過 Windows 原生控制台直接管理，平時通常得靠手動輸入 `ectool` 指令操作。
+Chromebooks converted to Windows still rely on their built-in ChromeOS Embedded Controller (EC) for fan control, battery charging logic, keyboard backlighting, chassis LEDs, and hinge/tablet-mode detection. Because Windows cannot manage these controls natively, users normally have to run manual `ectool` commands.
 
-**EC Control** 將這些底層能力整合為穩定、直覺的單視窗桌面介面，並特別針對 **HP Elite Dragonfly Chromebook（`redrix`）** 的硬體配置與日常使用痛點進行最佳化（涵蓋單風扇轉速顯示、防抖遲滯控溫、電池充電區間保護、雙 USB-C PD 資訊、機身燈號夜間模式、磁吸觸控筆無線充電狀態與翻轉角度調整）。
+**EC Control** brings these low-level capabilities into a clean, reliable single-window desktop app, tailored specifically around the **HP Elite Dragonfly Chromebook (`redrix`)** hardware layout and everyday needs (Fan 0 RPM telemetry, anti-jitter hysteresis, Battery Sustainer charge band limits, dual USB-C PD diagnostics, chassis LED night mode, magnetic USI stylus wireless charging status, and tablet flip-angle tuning).
 
-### HP Elite Dragonfly Chromebook（`redrix`）實機驗證項目
+### Verified Hardware Support — HP Elite Dragonfly Chromebook (`redrix`)
 
-| 硬體項目 | 支援狀態 | 說明 |
+| Component | Status | Notes |
 | --- | :---: | --- |
-| EC 溫度感測器 | 完整支援 | 即時讀取 `DDR`、`SOC`、`Charger`、`Regulator` 溫度 |
-| 風扇控溫與轉速 | 完整支援 | 顯示風扇 0 RPM 與 PWM 輸出，支援 13 節點曲線與防抖遲滯 |
-| 電池與充電保護 | 完整支援 | 健康度、循環次數、功率監控及 EC Battery Sustainer 5% 區間限制 |
-| USB-C PD 供電資訊 | 完整支援 | 雙埠（Port 0 / Port 1）協商瓦數、PD 版本、極性、PDO 與充電埠優先權 |
-| 鍵盤背光 | 完整支援 | 單色背光 0%–100% 調整、啟動記憶與插電／電池自動連動 |
-| 機身指示燈（LED） | 完整支援 | 電源燈、左／右側充電燈個別切換及一鍵夜間關閉 |
-| USI 觸控筆無線充電 | 完整支援 | 讀取磁吸筆槽充電狀態、電量、韌體版本與錯誤碼（`pchg 0`） |
-| 上蓋與平板模式 | 完整支援 | 檢視開關狀態並調整翻轉觸發角度與遲滯 |
-| 鍵盤按鍵重映射 | 刻意鎖定 | 為保護 Windows 鍵盤驅動設定穩定，維持停用／唯讀 |
+| EC Thermal Sensors | Full Support | Live readings for `DDR`, `SOC`, `Charger`, and `Regulator` |
+| Fan Control & RPM | Full Support | Fan 0 RPM & PWM duty readout, 13-point curve editor, and anti-jitter hysteresis |
+| Battery & Charge Protection | Full Support | Health, cycles, live wattage, and EC Battery Sustainer 5% charge band |
+| USB-C Power Delivery | Full Support | Dual-port (Port 0 / Port 1) negotiated wattage, PD revision, polarity, PDOs, and port priority |
+| Keyboard Backlight | Full Support | 0%–100% single-color brightness, startup memory, and AC/DC auto-sync |
+| Chassis Indicator LEDs | Full Support | Per-LED control (Power, Left, Right) plus one-click Night Mode |
+| USI Stylus Wireless Charger | Full Support | Magnetic charging bay state, battery level, firmware version, and error codes (`pchg 0`) |
+| Lid & Tablet Mode | Full Support | Live hinge switch status plus customizable trigger angle and hysteresis |
+| Keyboard Remapping | Intentionally Locked | Kept disabled/read-only to avoid risking Windows keyboard driver config stability |
 
-> 其他採用 ChromeOS EC 並安裝 `crosec` / `ectool` 的 Windows 筆電也可使用；程式會自動偵測硬體支援度，不支援的項目會自動標示為「此硬體不支援」，不會造成閃退或錯誤操作。
-
----
-
-## 核心功能一覽
-
-- **總覽**：即時顯示控溫基準溫度、風扇 0 轉速（RPM）、風扇模式與 PWM 輸出、電源／電量狀態、所有 EC 溫度感測器數值，以及快速切換設定檔與常用硬體捷徑。
-- **風扇曲線**：互動式拖曳曲線編輯器（13 個控制節點，涵蓋 `30°C` 至 `90°C`）、內建（預設／積極／安靜）與自訂設定檔管理、防抖遲滯（`0–5°C`），以及即時溫度與轉速紀錄圖表。
-- **電池與供電**：電池健康度、循環次數、設計／滿電／目前容量、電壓／電流／即時功率、充電保護設定（Battery Sustainer 5% 區間）、充電模式與進階控制，外加雙 USB-C PD 協商資訊與充電連接埠優先權。
-- **硬體功能**：機身指示燈（LED）與一鍵夜間模式、鍵盤背光無段調整（含啟動記憶與插電／電池自動連動）、USI 觸控筆無線充電狀態、上蓋與平板模式感應及翻轉觸發角度設定；鍵盤按鍵重映射維持鎖定／唯讀。
-- **診斷記錄**：集中檢視輪替式應用程式記錄（`app.log`）、電力傳輸、EC 晶片／主控台、溫度感測器、Coreboot 與主機板資訊（CBI），支援重新整理、複製、清除與儲存至檔案。
-- **系統設定**：深色／淺色／跟隨系統外觀主題、三語介面、縮放比例（75%–150%）、啟動與系統匣常駐選項、插電／電池自動切換風扇，以及溫度感測器設定。
-- **系統匣整合**：滑鼠懸停即時顯示溫度、模式與 PWM 輸出；右鍵選單一鍵切換自動／安靜／預設／積極／最大／關閉。
-- **穩定性設計**：全域 EC 指令序列鎖防止併發衝突、瞬時通訊錯誤重試、風扇工作週期 10 秒保活去重，以及連續無法讀取溫度感測器時自動回退至 `EC 自動（回退）` 保護散熱。
+> Other ChromeOS EC laptops running Windows with `crosec` / `ectool` installed are also supported. EC Control probes hardware capabilities automatically and labels unavailable features as `"Not supported on this hardware"` without crashing or issuing invalid commands.
 
 ---
 
-## 使用教學
+## Key Features
 
-### 1. 首次啟動與前置確認
+- **Dashboard**: Live control temperature, Fan 0 RPM, fan mode & PWM duty, AC/battery status, all EC thermal sensor bars, quick profile switching, and handy hardware shortcuts.
+- **Fan Curves**: Interactive drag-and-drop curve editor (13 control points spanning `30°C` to `90°C`), built-in (`Default` / `Aggressive` / `Quiet`) and custom profiles, anti-jitter hysteresis (`0–5°C`), and a live telemetry recorder.
+- **Battery & PD**: Battery health, cycle count, design/full/remaining capacity, voltage/current/wattage, EC Battery Sustainer 5% charge limit band, charging mode & collapsed advanced controls, plus dual USB-C PD negotiation details and charge port priority.
+- **Hardware**: Chassis indicator LEDs with one-click Night Mode, keyboard backlight slider & presets (with startup memory and AC/DC sync), USI stylus wireless charger readout, lid/tablet-mode switches and flip trigger angle tuning, and an intentionally locked read-only keyboard remapping notice.
+- **Diagnostics**: Categorized viewer for the rotating application log (`app.log`), Power Delivery, EC chip/console/protocol, thermal sensors, Coreboot logs, and board info (CBI) with refresh, copy, clear, and save-to-file actions.
+- **Settings**: Dark / Light / System theme switcher, trilingual UI, window zoom (75%–150%), startup & tray options, AC/DC auto fan switching, and temperature sensor selection.
+- **System Tray Integration**: Hover tooltip displaying live temperature, fan mode, and PWM duty; right-click menu to quickly switch between Auto / Quiet / Default / Aggressive / Max / Off.
+- **Reliability**: Serialized EC command lock to prevent concurrent access conflicts, transient error retries, 10-second fan duty keepalive deduplication, and automatic fallback to `EC Auto (fallback)` when sensor reads repeatedly fail.
 
-1. **以系統管理員權限執行**：存取 Windows 下的 ChromeOS EC 介面需要系統管理員權限。
-2. **確認 `ectool.exe` 已就緒**：預設路徑為 `C:\Program Files\crosec\ectool.exe`。若頂部出現「找不到 ECTOOL 執行檔」警告，請先確認 `crosec` 驅動程式與工具已正確安裝。
-3. **調整外觀與語言**：可點選側邊欄左下角按鈕快速循環切換 **深色 / 淺色 / 跟隨系統** 主題，或進入「**系統設定 → 外觀與語言**」設定介面語言（繁體中文 / 简体中文 / English）與視窗縮放比例（75%–150%）。
+---
 
-### 2. 總覽與主題切換
+## Usage Guide
 
-- **頂部即時狀態膠囊**會持續顯示目前的控溫基準溫度、風扇 0 轉速（RPM）、風扇模式與 PWM 輸出百分比，方便在任何頁面掌握散熱狀態。
-- 在「**總覽**」頁面可一鍵切換 **自動 / 關閉 / 最大 / 自訂**，或直接點選「快速切換設定檔」，並可透過「常用硬體捷徑」快速調整鍵盤背光與夜間模式。
-- 縮小至系統匣後，將滑鼠移到圖示上即可查看目前溫度與模式，按右鍵可快速切換常用風扇設定檔。
+### 1. First Launch & Prerequisites
+
+1. **Run as Administrator**: Accessing the ChromeOS EC interface on Windows requires elevated privileges.
+2. **Verify `ectool.exe` is available**: The default path is `C:\Program Files\crosec\ectool.exe`. If the `"ECTOOL BINARY NOT FOUND"` banner appears at the top, verify that the `crosec` driver and utilities are properly installed.
+3. **Choose appearance & language**: Click the theme button in the bottom-left sidebar to cycle between **Dark / Light / System**, or open **Settings → Appearance & Language** to pick your language (繁體中文 / 简体中文 / English) and zoom level (75%–150%).
+
+### 2. Dashboard & Theme Switching
+
+- **Top-right live status pills** stay visible on every page so you can always monitor the active control temperature, Fan 0 RPM, fan mode, and PWM duty percentage.
+- On the **Dashboard**, switch fan modes with one click (**Auto / Off / Max / Custom**), choose from **Quick Profiles**, or toggle keyboard backlight and Night Mode right from **Quick Controls**.
+- When minimized to the system tray, hover over the icon for live temperature/mode status or right-click to switch fan profiles immediately.
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/zh-TW/dashboard-dark.png" alt="總覽（深色主題）" width="100%" /><br />
-      <sub><b>總覽（深色主題）</b></sub>
+      <img src="docs/screenshots/en/dashboard-dark.png" alt="Dashboard (Dark Theme)" width="100%" /><br />
+      <sub><b>Dashboard (Dark Theme)</b></sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/zh-TW/dashboard-light.png" alt="總覽（淺色主題）" width="100%" /><br />
-      <sub><b>總覽（淺色主題）</b></sub>
+      <img src="docs/screenshots/en/dashboard-light.png" alt="Dashboard (Light Theme)" width="100%" /><br />
+      <sub><b>Dashboard (Light Theme)</b></sub>
     </td>
   </tr>
 </table>
 
-### 3. 調校自訂風扇曲線與防抖遲滯
+### 3. Custom Fan Curves & Anti-Jitter Hysteresis
 
-1. 切換至「**風扇曲線**」頁面，從下拉選單選擇內建設定檔（預設 / 積極 / 安靜），或在下方「設定檔」區塊輸入名稱並點選「**新增設定檔**」。
-2. 在互動式曲線編輯器中直接**拖曳 13 個控制節點**（`30°C` 至 `90°C`）調整目標轉速百分比。
-3. 點選「**儲存並套用**」立即寫入並啟用曲線（僅需暫存變更可按「**儲存**」）。
-4. 調整「**風扇防抖遲滯**」（`0–5°C`，建議日常設定 **`2°C–3°C`**）：
-   - **升溫時立即反應**，確保負載升高時即時散熱。
-   - **降溫時需低於設定遲滯幅值**才會降速，避免溫度在臨界點附近微幅波動時產生反覆起停的風扇噪音。
-5. 如需驗證控溫效果，可往下捲動至「**即時溫度與轉速紀錄**」，選擇取樣間隔（1 秒 / 5 秒 / 10 秒）並按下「收集資料」觀察曲線變化。
-
-<p align="center">
-  <img src="docs/screenshots/zh-TW/fan-curves.png" alt="風扇曲線與防抖遲滯" width="92%" />
-</p>
-
-### 4. 系統設定、插電／電池自動切換與背景常駐
-
-1. 進入「**系統設定 → 外觀與語言**」切換 **淺色 / 深色 / 跟隨系統** 主題、介面語言與視窗縮放比例（75%–150%）。
-2. 在「**啟動與系統匣**」中依習慣切換：
-   - 應用程式啟動時啟用自訂風扇曲線
-   - 結束時將主視窗縮小至系統匣
-   - 在系統匣中啟動應用程式
-   - 開機時啟動應用程式
-3. 在「**插電／電池自動切換風扇**」開啟開關，並分別指定：
-   - **插電時（AC）**：例如設為「預設」或「積極」
-   - **使用電池時（DC）**：例如設為「安靜」
-4. 在「**溫度感測器設定**」中，可勾選要納入監測的感測器，並選擇自訂風扇曲線要依據單一感測器，或「已選感測器最高溫（預設）」進行控溫。
+1. Open **Fan Curves**, select a built-in profile (`Default` / `Aggressive` / `Quiet`) from the dropdown, or type a name under **Profiles** and click **Add Profile**.
+2. Drag any of the **13 control points** (`30°C` to `90°C`) directly on the chart to shape your target duty curve.
+3. Click **Save and Apply** to write and activate the curve immediately (or **Save** to store edits without switching).
+4. Configure **Anti-Jitter Hysteresis** (`0–5°C`; **`2°C–3°C`** is recommended for everyday use):
+   - **Ramps up immediately** when temperature rises under load.
+   - **Waits for temperature to drop by the hysteresis margin** before slowing down, preventing annoying fan cycling near threshold points.
+5. Scroll down to **Live Telemetry** to pick a sampling interval (1 s / 5 s / 10 s) and click **Collect Data** to track temperature and Fan 0 RPM over time.
 
 <p align="center">
-  <img src="docs/screenshots/zh-TW/settings.png" alt="系統設定與插電／電池自動切換" width="92%" />
+  <img src="docs/screenshots/en/fan-curves.png" alt="Fan Curves and Anti-Jitter Hysteresis" width="92%" />
 </p>
 
-### 5. 電池保護與 USB-C PD 供電管理
+### 4. Settings, AC/DC Auto Switching & Tray Behavior
 
-1. 進入「**電池與供電**」檢視電池健康度、循環次數、設計容量、滿電容量、目前電量、電壓、電流、即時功率與輸入電流上限。
-2. 在「**充電保護設定**」中點選快捷 **`80%` / `90%`**，或輸入 `5–100%` 後按「**套用上限**」：
-   - 內建 EC Battery Sustainer 會將電量維持在 **`[上限 - 5%, 上限]`** 區間（例如設定 `80%` 時，會維持在 **`75%–80%`**）。
-   - 外出前需要充滿電時，直接點選「**取消上限**」即可恢復正常充電。
-3. 「**充電模式**」日常建議使用「正常充電」或「暫停充電」。下方的「**進階控制（請謹慎使用）**」預設收合，其中的「強制放電」與「電流上限」可能造成異常耗電或電源負擔，無特殊測試需求請勿更動。
-4. 下方「**USB-C PD 供電資訊**」會顯示 Port 0 與 Port 1 的即時協商電壓／電流／瓦數、最大額定功率、角色、PD 版本、接頭極性與充電器支援檔位（PDO），並可在右上角切換「**充電連接埠優先權**」（自動 / Port 0 / Port 1）。
+1. Under **Settings → Appearance & Language**, choose **Light / Dark / System**, interface language, and zoom level (75%–150%).
+2. Under **Startup & System Tray**, configure:
+   - Start Custom Fan Curves On App Startup
+   - Main Window Minimizes To Tray On Exit
+   - Start App in System Tray
+   - Start App On Boot
+3. Enable **AC / Battery Auto Fan Switching** and choose separate targets for:
+   - **When Plugged In (AC)** (e.g., `Default` or `Aggressive`)
+   - **When On Battery (DC)** (e.g., `Quiet`)
+4. Under **Temperature Sensors**, choose which sensors are monitored and select either a specific sensor or **Highest selected temperature (default)** to drive custom fan curves.
 
 <p align="center">
-  <img src="docs/screenshots/zh-TW/power-battery.png" alt="電池健康度、充電保護與 USB-C PD" width="92%" />
+  <img src="docs/screenshots/en/settings.png" alt="Settings and AC/DC Auto Fan Switching" width="92%" />
 </p>
 
-### 6. 硬體功能調校
+### 5. Battery Protection & USB-C Power Delivery
 
-進入「**硬體功能**」頁面可集中管理機身周邊：
-
-- **機身指示燈（LED）**：夜間工作或睡前可一鍵開啟「**夜間模式（關閉全部燈號）**」；也可分別控制電源指示燈、左側充電燈與右側充電燈（自動 / 關閉 / 白燈 / 橘燈）。
-- **鍵盤背光**：使用滑桿或快捷按鈕（0% / 25% / 50% / 75% / 100%）調整亮度，並可啟用「**啟動時記憶並恢復上次亮度**」與「**依插電／電池自動調整亮度**」。
-- **USI 觸控筆無線充電**：檢視磁吸筆槽充電狀態、觸控筆電量、韌體版本與錯誤碼（`pchg 0`）。
-- **上蓋與平板模式**：查看上蓋開啟與平板模式感應狀態，並調整觸發角度（`100°–360°`）與遲滯角度（`0°–45°`）。若螢幕平放時不想誤觸平板模式，可點選「**停用翻轉（360°）**」，隨時按「**預設（180° / 20°）**」即可還原。
-- **鍵盤按鍵重映射（已鎖定）**：為保護 Windows 鍵盤驅動設定穩定，此功能維持停用／唯讀，不會修改任何驅動檔案。
+1. Open **Battery & PD** to inspect battery health, cycle count, design capacity, last full charge, remaining capacity, voltage, current, live wattage, and input current limit.
+2. Under **Charge Protection**, click **`80%`** / **`90%`** or enter a custom limit (`5–100%`) and click **Apply Limit**:
+   - ChromeOS EC Battery Sustainer maintains the battery inside **`[limit - 5%, limit]`** (e.g., setting `80%` keeps charge between **`75%` and `80%`**).
+   - Before heading out on battery, click **Remove limit** to resume charging to 100%.
+3. For **Charging Mode**, stick with **Normal** or **Idle (Pause)** for daily use. **Advanced Controls (Use with Caution)** stays collapsed by default because forced discharge and custom current limits can stress the battery or adapter.
+4. Scroll to **USB-C Power Delivery** to view Port 0 and Port 1 negotiated voltage/current/wattage, max rating, role, PD revision, polarity, and advertised charger PDOs, and switch **Charge Port Priority** (`Auto` / `Port 0` / `Port 1`).
 
 <p align="center">
-  <img src="docs/screenshots/zh-TW/hardware.png" alt="硬體功能：燈號、背光、觸控筆與平板角度" width="92%" />
+  <img src="docs/screenshots/en/power-battery.png" alt="Battery Health, Charge Protection, and USB-C PD" width="92%" />
 </p>
 
-### 7. 診斷記錄與常見問題（FAQ）
+### 6. Hardware Controls
 
-進入「**診斷記錄**」可依分類檢視 **應用程式記錄**、電力傳輸資訊、EC 硬體（電池資訊、EC 主控台記錄、EC 晶片資訊、SPI 資訊、EC 通訊協定資訊、溫度感測器資訊）、韌體與 Coreboot，以及主機板資訊（CBI）；右上角工具列支援「**重新整理**」、「**複製**」、「**儲存至檔案**」與「**清除記錄**」（應用程式記錄）。
+Open **Hardware** to manage onboard peripherals in one place:
+
+- **Chassis Indicator LEDs**: Toggle **Night Mode (All LEDs Off)** at night, or override **Power LED**, **Left Port LED**, and **Right Port LED** individually (`Auto` / `Off` / `White` / `Amber`).
+- **Keyboard Backlight**: Adjust brightness with the slider or presets (0% / 25% / 50% / 75% / 100%), and optionally enable **Remember brightness on app startup** and **Auto-adjust brightness on AC / Battery**.
+- **USI Stylus Wireless Charger**: Inspect magnetic bay charging state, stylus battery percentage, firmware version, and error codes (`pchg 0`).
+- **Lid & Tablet Mode**: Monitor hinge switches and tune **Trigger Angle (°)** (`100°–360°`) and **Hysteresis (°)** (`0°–45°`). Click **Disable Flip (360°)** to prevent accidental tablet-mode triggers when laid flat, or **Default (180° / 20°)** to restore defaults.
+- **Keyboard Remapping (Locked)**: Driver-level keyboard remapping is intentionally kept read-only/disabled to avoid risking Windows keyboard driver configuration changes.
 
 <p align="center">
-  <img src="docs/screenshots/zh-TW/diagnostics.png" alt="診斷記錄與應用程式日誌檢視器" width="92%" />
+  <img src="docs/screenshots/en/hardware.png" alt="Hardware Controls: LEDs, Backlight, Stylus, and Tablet Angle" width="92%" />
 </p>
 
-**常見問題（FAQ）**
+### 7. Diagnostics & FAQ
 
-- **Q：啟動後顯示「找不到 ECTOOL 執行檔」怎麼辦？**  
-  請確認 `C:\Program Files\crosec\ectool.exe` 是否存在，且程式已透過系統管理員權限啟動。
-- **Q：設定 80% 充電上限後，為什麼掉到 75% 才開始重新充電？**  
-  這是 ChromeOS EC Battery Sustainer 的正常保護機制，會將電量維持在 `[上限 - 5%, 上限]` 區間，避免電池在 79%–80% 之間頻繁反覆補電。
-- **Q：開啟自訂風扇曲線後，若某次讀取溫度異常會過熱嗎？**  
-  不會。連續讀取失敗或指定感測器失效時，程式會記錄警告並自動回退至 `EC 自動（回退）` 模式，待溫度恢復後再自動切回原曲線。
-- **Q：為什麼需要系統管理員權限？**  
-  Windows 下存取 `crosec` 驅動與 EC 硬體介面需要提升權限，一般使用者權限無法讀取感測器或控制風扇。
+Open **Diagnostics** to browse the **Application Log**, Power Delivery Information, EC hardware outputs (Battery, EC Console, EC Chip, SPI, EC Protocol, Temperature Sensors), Firmware & Coreboot logs, and Board Info (CBI). Use the top toolbar to **Refresh**, **Copy**, **Save to Files**, or **Clear Log** (for the Application Log).
+
+<p align="center">
+  <img src="docs/screenshots/en/diagnostics.png" alt="Diagnostics and Application Log Viewer" width="92%" />
+</p>
+
+**FAQ**
+
+- **Q: What should I do if `"ECTOOL BINARY NOT FOUND"` appears?**  
+  Confirm `C:\Program Files\crosec\ectool.exe` exists and that EC Control is launched as Administrator.
+- **Q: I set an 80% charge limit — why does charging only resume at 75%?**  
+  That is normal ChromeOS EC Battery Sustainer behavior. Maintaining a `[limit - 5%, limit]` hysteresis band prevents repeated micro-charging cycles between 79% and 80%.
+- **Q: Could my laptop overheat if a sensor read fails while using a custom fan curve?**  
+  No. After consecutive read failures or if the configured sensor becomes unavailable, EC Control logs a warning and falls back to **EC Auto (fallback)** until readings recover.
+- **Q: Why are Administrator privileges required?**  
+  Accessing the `crosec` driver and ChromeOS EC interface on Windows requires elevated permissions; standard user accounts cannot read sensors or adjust fan duty.
 
 ---
 
-## 技術架構
+## Tech Stack
 
-- **桌面框架**：Tauri 2
-- **後端核心**：Rust
-- **前端介面**：Angular 22、TypeScript、SCSS
-- **圖表與圖示**：Chart.js（含 `chartjs-plugin-dragdata`）、Bootstrap 5、Bootstrap Icons
-
----
-
-## 系統需求
-
-### 執行環境
-
-- Windows 10 / Windows 11（64-bit）
-- 已安裝 `crosec` EC 驅動程式與 `ectool.exe`（預設路徑：`C:\Program Files\crosec\ectool.exe`）
-- 系統管理員權限
-
-### 開發建置環境
-
-- Node.js 與 npm
-- Rust（stable）
-- Visual Studio C++ Build Tools 與 Windows SDK
+- **Desktop Framework**: Tauri 2
+- **Backend Core**: Rust
+- **Frontend UI**: Angular 22, TypeScript, SCSS
+- **Charts & Icons**: Chart.js (with `chartjs-plugin-dragdata`), Bootstrap 5, Bootstrap Icons
 
 ---
 
-## 開發與建置
+## System Requirements
+
+### Runtime
+
+- Windows 10 / Windows 11 (64-bit)
+- Installed `crosec` EC driver and `ectool.exe` (default path: `C:\Program Files\crosec\ectool.exe`)
+- Administrator privileges
+
+### Development & Build
+
+- Node.js & npm
+- Rust (stable)
+- Visual Studio C++ Build Tools & Windows SDK
+
+---
+
+## Development & Build
 
 ```powershell
-# 安裝前端相依套件
+# Install frontend dependencies
 npm install
 
-# 啟動開發模式（請於系統管理員終端機中執行）
+# Run in dev mode (from an elevated terminal)
 npm run tauri dev
 
-# 建置 Angular 前端正式版
+# Build Angular production frontend
 npm run build
 
-# 執行 Rust 單元測試
+# Run Rust unit tests
 cargo test --manifest-path src-tauri/Cargo.toml --all-features
 
-# 打包 Windows 安裝檔（MSI / NSIS）
+# Build Windows installers (MSI / NSIS)
 npm run tauri build
 ```
 
 ---
 
-## 專案目錄結構
+## Project Structure
 
 ```text
 .
-├── README.md                 # 繁體中文說明文件
-├── README.zh-CN.md           # 简体中文说明文件
-├── README.en.md              # English documentation
+├── README.md                 # English documentation (default)
+├── README.zh-TW.md           # Traditional Chinese documentation (繁體中文)
+├── README.zh-CN.md           # Simplified Chinese documentation (简体中文)
 ├── docs/
 │   └── screenshots/
-│       ├── zh-TW/            # 繁體中文實機介面截圖
-│       ├── zh-CN/            # 简体中文实机界面截图
-│       └── en/               # English live app screenshots
+│       ├── zh-TW/            # Traditional Chinese live screenshots
+│       ├── zh-CN/            # Simplified Chinese live screenshots
+│       └── en/               # English live screenshots
 ├── src/
-│   ├── assets/               # 應用程式圖示（app-icon.png）
+│   ├── assets/               # Application icon (app-icon.png)
 │   └── app/
-│       ├── shell/            # 主視窗外框、側邊欄與頂部即時狀態列
-│       ├── pages/            # 總覽、風扇曲線、電池與供電、硬體功能、診斷記錄、系統設定
-│       ├── services/         # 集中式硬體狀態輪詢與主題切換服務
-│       └── i18n/             # 繁體中文 / 简体中文 / English 翻譯字典
+│       ├── shell/            # Window shell, sidebar, and live status header
+│       ├── pages/            # Dashboard, Fan Curves, Battery & PD, Hardware, Diagnostics, Settings
+│       ├── services/         # Centralized hardware polling and theme services
+│       └── i18n/             # 繁體中文 / 简体中文 / English translation dictionaries
 └── src-tauri/
-    ├── icons/                # Windows 與跨平台圖示資源
+    ├── icons/                # Windows and cross-platform icons
     └── src/
-        ├── main.rs           # Tauri 進入點、系統匣與指令註冊
-        ├── hardware.rs       # 電池、USB-C PD、背光、LED、觸控筆與開關解析
-        ├── custom_fan.rs     # 風扇曲線插值、遲滯防抖與保活去重
-        ├── temps.rs          # EC 溫度感測器讀取與解析
-        ├── execute.rs        # EC 指令執行封裝與序列鎖
-        ├── app_log.rs        # 輪替式本機日誌模組
-        └── keyboard_remap.rs # Windows 鍵盤重映射讀寫
+        ├── main.rs           # Tauri entry point, system tray, and commands
+        ├── hardware.rs       # Battery, USB-C PD, backlight, LED, stylus, and switch parsers
+        ├── custom_fan.rs     # Fan curve interpolation, hysteresis, and keepalive deduplication
+        ├── temps.rs          # EC thermal sensor reader and parser
+        ├── execute.rs        # EC command runner and serialization lock
+        ├── app_log.rs        # Rotating local application logger
+        └── keyboard_remap.rs # Windows keyboard remapping I/O
 ```
 
 ---
 
-## 本機資料與日誌位置
+## Local Data & Logs
 
-- **應用程式日誌**：`%LOCALAPPDATA%\com.eccontrol.app\logs\app.log`（超過大小上限時自動輪替為 `app.log.1`）
-- **使用者設定**：儲存於本機應用程式設定檔（包含風扇曲線、遲滯值、主題、語言與各項硬體偏好）
+- **Application Log**: `%LOCALAPPDATA%\com.eccontrol.app\logs\app.log` (automatically rotates to `app.log.1` when size limit is reached)
+- **User Preferences**: Stored in the local app storage (fan curves, hysteresis, theme, language, and hardware preferences)
 
 ---
 
-## 授權與免責聲明
+## License & Disclaimer
 
-本專案採用 [GPL-3.0](LICENSE) 授權條款。
+Licensed under [GPL-3.0](LICENSE).
 
-本軟體依「現狀」提供，不附帶任何明示或默示擔保。不當調整風扇轉速、電源或嵌入式控制器（EC）參數可能導致系統過熱、不穩定或硬體異常，請於充分了解風險後謹慎使用。
+This software is provided "as is", without warranty of any kind. Improper fan curve, power, or Embedded Controller (EC) adjustments may cause overheating, instability, or hardware issues — please use with care and understanding of the risks.
