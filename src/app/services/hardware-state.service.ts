@@ -17,6 +17,10 @@ export interface DashboardTelemetry {
   fan_exists: boolean;
   ac_present: boolean | null;
   battery_soc: number | null;
+  battery_state: string;
+  charge_mode: string;
+  sustainer_upper: number | null;
+  battery_power_watts: number | null;
 }
 
 export interface ToastItem {
@@ -39,6 +43,10 @@ export class HardwareStateService {
   readonly fanExists = signal<boolean>(true);
   readonly acPresent = signal<boolean | null>(null);
   readonly batterySoc = signal<number | null>(null);
+  readonly batteryState = signal<string>("unknown");
+  readonly chargeMode = signal<string>("");
+  readonly sustainerUpper = signal<number | null>(null);
+  readonly batteryPowerWatts = signal<number | null>(null);
 
   // Fan control signals
   readonly selectedMode = signal<string>("N/A");
@@ -263,13 +271,16 @@ export class HardwareStateService {
   }
 
   private registerTauriListeners(): void {
-    void listen<{ name: string; array: number[]; temp: number }>("fan_curve", (event) => {
-      const { name, array, temp } = event.payload;
+    void listen<{ name: string; array: number[]; temp: number; duty?: number }>("fan_curve", (event) => {
+      const { name, array, temp, duty } = event.payload;
       if (!this.isValidCurve(array)) {
         return;
       }
       this.fanArray = [...array];
       this.activeTemp.set(temp);
+      if (typeof duty === "number") {
+        this.activeDuty.set(duty);
+      }
       this.customProfileName = name;
       this.selectedMode.set(name);
       this.usingEcAutoFallback.set(false);
@@ -311,6 +322,15 @@ export class HardwareStateService {
       this.activeTemp.set(telemetry.active_temp);
       this.fanExists.set(telemetry.fan_exists || telemetry.fan_rpm !== null);
       this.fanRpm.set(telemetry.fan_rpm);
+
+      if (includePower) {
+        if (telemetry.battery_state) {
+          this.batteryState.set(telemetry.battery_state);
+        }
+        this.chargeMode.set(telemetry.charge_mode ?? "");
+        this.sustainerUpper.set(telemetry.sustainer_upper ?? null);
+        this.batteryPowerWatts.set(telemetry.battery_power_watts ?? null);
+      }
 
       if (includePower && telemetry.ac_present !== null) {
         const prevAc = this.lastAcState;
@@ -476,8 +496,8 @@ export class HardwareStateService {
   }
 
   async persistProfiles(updated: profile[]): Promise<void> {
-    this.profiles.set(updated);
     await this.saveStorage("profiles", JSON.stringify(updated));
+    this.profiles.set(updated);
   }
 
   async addProfile(name: string): Promise<boolean> {
@@ -669,17 +689,32 @@ export class HardwareStateService {
     return true;
   }
 
+  async refreshPowerNow(): Promise<void> {
+    let waited = 0;
+    while (this.tickPending && waited < 4000) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      waited += 100;
+    }
+    await this.runTick(true);
+  }
+
   async saveAndApplyProfile(profileName: string, array: number[]): Promise<boolean> {
     if (!this.isValidCurve(array)) {
       this.notify("error", this.i18n.translate("fan.invalidCurve"));
       return false;
     }
     try {
-      await invoke("transfer_fan_curves", { name: profileName, array: [...array] });
+      const duty = await invoke<number>("transfer_fan_curves", {
+        name: profileName,
+        array: [...array],
+      });
       await this.reloadProfiles();
       this.fanArray = [...array];
       this.customProfileName = profileName;
       this.selectedMode.set(profileName);
+      if (typeof duty === "number") {
+        this.activeDuty.set(duty);
+      }
       this.usingEcAutoFallback.set(false);
       this.consecutiveTempMisses = 0;
       this.consecutiveFanErrors = 0;

@@ -20,7 +20,7 @@
           routerLinkActive="active"
           [routerLinkActiveOptions]="{ exact: item.exact }"
         >
-          <i class="bi {{ item.icon }}"></i>
+          <i class="bi {{ getNavIcon(item) }}"></i>
           <span>{{ item.labelKey | translate }}</span>
         </a>
       }
@@ -33,16 +33,8 @@
       </button>
 
       <div class="footer-status">
-        <span class="power-dot" [class.ac]="hardware.acPresent() === true" [class.dc]="hardware.acPresent() === false"></span>
-        <span>
-          @if (hardware.acPresent() === true) {
-            {{ "power.acConnected" | translate }}
-          } @else if (hardware.acPresent() === false) {
-            {{ "power.onBattery" | translate }}
-          } @else {
-            v{{ appVersion }}
-          }
-        </span>
+        <span class="power-dot" [class]="getPowerDotClass()"></span>
+        <span class="footer-power-text">{{ getPowerStatusLabel() }}</span>
         @if (hardware.batterySoc() !== null) {
           <span class="mono ms-auto">{{ hardware.batterySoc() }}%</span>
         }

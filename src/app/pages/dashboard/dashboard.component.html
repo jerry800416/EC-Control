@@ -52,21 +52,13 @@
 
     <div class="app-card kpi-card">
       <div class="kpi-label">
-        <i class="bi" [class.bi-plug-fill]="hardware.acPresent() === true" [class.bi-battery-half]="hardware.acPresent() !== true"></i>
+        <i class="bi {{ getPowerIcon() }}"></i>
         <span>{{ "dashboard.powerStatus" | translate }}</span>
       </div>
       <div class="kpi-value metric-value">
         {{ hardware.batterySoc() !== null ? hardware.batterySoc() + "%" : ("common.na" | translate) }}
       </div>
-      <div class="kpi-foot">
-        @if (hardware.acPresent() === true) {
-          {{ "power.acConnected" | translate }}
-        } @else if (hardware.acPresent() === false) {
-          {{ "power.onBattery" | translate }}
-        } @else {
-          {{ "common.na" | translate }}
-        }
-      </div>
+      <div class="kpi-foot">{{ getPowerFootText() }}</div>
     </div>
   </section>
 

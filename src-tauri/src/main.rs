@@ -592,15 +592,25 @@ fn change_activity_light(selected: String) {
 }
 
 #[tauri::command]
-fn autostart(app: AppHandle, value: bool) {
+fn autostart(app: AppHandle, value: bool) -> Result<(), String> {
     let autolaunch = app.autolaunch();
-
-    let enabled_state = autolaunch.is_enabled().unwrap_or(false);
-    if value || !enabled_state {
-        let _ = autolaunch.enable();
-    } else if !value || enabled_state {
-        let _ = autolaunch.disable();
+    let res = if value {
+        autolaunch.enable()
+    } else if autolaunch.is_enabled().unwrap_or(false) {
+        autolaunch.disable()
+    } else {
+        Ok(())
+    };
+    if let Err(err) = res {
+        app_log::error(
+            Some(&app),
+            "settings",
+            &format!("Failed to update autostart={value}: {err}"),
+        );
+        return Err(err.to_string());
     }
+    app_log::info(Some(&app), "settings", &format!("Autostart set to {value}"));
+    Ok(())
 }
 
 #[tauri::command]
@@ -721,7 +731,14 @@ async fn get_dashboard_telemetry(
     .unwrap_or_default();
     let (fan_exists, fan_rpm) = hardware::parse_fan_zero_rpm(&rpm_out);
 
-    let (ac_present, battery_soc) = if include_power.unwrap_or(false) {
+    let (
+        ac_present,
+        battery_soc,
+        battery_state,
+        charge_mode,
+        sustainer_upper,
+        battery_power_watts,
+    ) = if include_power.unwrap_or(false) {
         let cs_out = execute::execute_ectool_with_retry(
             &handle,
             helper::to_vec_string(vec!["chargestate", "show"]),
@@ -729,10 +746,31 @@ async fn get_dashboard_telemetry(
         )
         .await
         .unwrap_or_default();
-        let (ac, soc, _) = hardware::parse_chargestate(&cs_out);
-        (ac, soc)
+        let batt_out = execute::execute_ectool_with_retry(
+            &handle,
+            helper::to_vec_string(vec!["battery"]),
+            "power",
+        )
+        .await
+        .unwrap_or_default();
+        let cc_out = execute::execute_ectool_with_retry(
+            &handle,
+            helper::to_vec_string(vec!["chargecontrol"]),
+            "power",
+        )
+        .await
+        .unwrap_or_default();
+        let info = hardware::parse_battery_info(&batt_out, &cs_out, &cc_out);
+        (
+            info.ac_present,
+            info.soc_percent,
+            info.battery_state,
+            info.charge_mode,
+            info.sustainer_upper,
+            info.power_watts,
+        )
     } else {
-        (None, None)
+        (None, None, String::new(), String::new(), None, None)
     };
 
     hardware::DashboardTelemetry {
@@ -743,6 +781,10 @@ async fn get_dashboard_telemetry(
         fan_exists,
         ac_present,
         battery_soc,
+        battery_state,
+        charge_mode,
+        sustainer_upper,
+        battery_power_watts,
     }
 }
 
@@ -1075,6 +1117,12 @@ async fn battery_control(handle: tauri::AppHandle, action: String, value: String
     let arguments = get_battery_arguments(&action, &value)?;
     let output = execute::execute_battery(&handle, arguments).await?;
     if matches!(action.as_str(), "limit" | "disable_limit" | "mode") {
+        if action == "limit" {
+            let _ = tauri::async_runtime::spawn_blocking(|| {
+                std::thread::sleep(std::time::Duration::from_millis(350));
+            })
+            .await;
+        }
         let status = execute::execute_battery(&handle, vec!["chargecontrol".to_string()]).await?;
         if let Err(error) = verify_battery_status(&action, &value, &status) {
             app_log::error(
@@ -1143,7 +1191,7 @@ async fn transfer_fan_curves(
     hys_state: tauri::State<'_, FanHysteresisState>,
     name: String,
     array: Vec<u8>,
-) -> Result<(), String> {
+) -> Result<u8, String> {
     if !matches!(window.label(), "main" | "Custom_Fans") {
         return Err("Invalid fan curve window".to_string());
     }
@@ -1211,7 +1259,7 @@ async fn transfer_fan_curves(
     app.emit_to(
         EventTarget::webview_window("main"),
         "fan_curve",
-        serde_json::json!({"name": name, "array": array, "temp": temp}),
+        serde_json::json!({"name": name, "array": array, "temp": temp, "duty": duty}),
     ).map_err(|error| error.to_string())?;
     main.show().map_err(|error| error.to_string())?;
     main.set_focus().map_err(|error| error.to_string())?;
@@ -1220,7 +1268,7 @@ async fn transfer_fan_curves(
         "fan",
         &format!("Applied custom fan curve profile=\"{name}\" temp={temp}C duty={speed}%"),
     );
-    Ok(())
+    Ok(duty)
 }
 
 #[tauri::command]
@@ -1265,7 +1313,7 @@ fn reset(handle: tauri::AppHandle, state: tauri::State<'_, AppLanguage>) {
     if let Ok(mut language) = state.0.lock() {
         *language = "en".to_string();
     }
-    autostart(handle.clone(), false);
+    let _ = autostart(handle.clone(), false);
 
     handle.restart();
 }
@@ -1370,32 +1418,23 @@ fn main() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let close_app_to_tray = local_storage("get", "app_tray", " ");
-                if close_app_to_tray == "true" {
-                    if window.label() == "main" {
-                        let windows = window.webview_windows();
-                        for (_, window) in windows.iter() {
-                            let window_name = window.label();
+                if window.label() == "main" {
+                    let windows = window.webview_windows();
+                    if close_app_to_tray == "true" {
+                        for (window_name, win) in windows.iter() {
                             if window_name == "main" {
-                                window.hide().unwrap()
+                                let _ = win.hide();
                             } else {
-                                window
-                                    .get_webview_window(window_name)
-                                    .expect("notfound")
-                                    .close()
-                                    .unwrap()
+                                let _ = win.close();
                             }
                         }
                         api.prevent_close();
-                    }
-                } else if window.label() == "main" {
-                    let windows = window.webview_windows();
-                    for (_, window) in windows.iter() {
-                        let window_name = window.label();
-                        window
-                            .get_webview_window(window_name)
-                            .expect("notfound")
-                            .close()
-                            .unwrap()
+                    } else {
+                        for (window_name, win) in windows.iter() {
+                            if window_name != "main" {
+                                let _ = win.close();
+                            }
+                        }
                     }
                 }
             }
@@ -1406,7 +1445,13 @@ fn main() {
         ))
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {}))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_shell::init())
         .invoke_handler(tauri::generate_handler![

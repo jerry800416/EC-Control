@@ -45,11 +45,11 @@ pub fn calculate_fan_percentage(temp: u16, array: &[u8]) -> Result<u8, String> {
   if array.len() != 13 || array.iter().any(|&speed| speed > 100) {
     return Err("Invalid fan curve: expected 13 values from 0 to 100".to_string());
   }
-  if temp >= 85 {
-    return Ok(100);
+  if temp >= 90 {
+    return Ok(array[12]);
   }
-  if temp <= 35 {
-    return Ok(0);
+  if temp <= 30 {
+    return Ok(array[0]);
   }
 
   let position = (temp - 30) as usize;
@@ -57,7 +57,7 @@ pub fn calculate_fan_percentage(temp: u16, array: &[u8]) -> Result<u8, String> {
   let fraction = (position % 5) as f32 / 5.0;
   let start = array[index] as f32;
   let end = array[index + 1] as f32;
-  Ok((start + (end - start) * fraction).clamp(0.0, 100.0) as u8)
+  Ok((start + (end - start) * fraction).round().clamp(0.0, 100.0) as u8)
 }
 
 #[cfg(test)]
@@ -68,10 +68,16 @@ mod tests {
   #[test]
   fn handles_boundaries_without_stopping_at_eighty_five() {
     let curve = [0, 10, 25, 40, 60, 80, 95, 100, 100, 100, 100, 100, 100];
-    assert_eq!(calculate_fan_percentage(35, &curve), Ok(0));
+    assert_eq!(calculate_fan_percentage(30, &curve), Ok(0));
+    assert_eq!(calculate_fan_percentage(35, &curve), Ok(10));
     assert_eq!(calculate_fan_percentage(36, &curve), Ok(13));
     assert_eq!(calculate_fan_percentage(85, &curve), Ok(100));
-    assert_eq!(calculate_fan_percentage(86, &curve), Ok(100));
+    assert_eq!(calculate_fan_percentage(90, &curve), Ok(100));
+    assert_eq!(calculate_fan_percentage(95, &curve), Ok(100));
+
+    let mut custom = curve;
+    custom[1] = 25;
+    assert_eq!(calculate_fan_percentage(35, &custom), Ok(25));
   }
 
   #[test]

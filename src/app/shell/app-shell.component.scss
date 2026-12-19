@@ -167,6 +167,16 @@
   background: var(--warning);
 }
 
+.power-dot.idle {
+  background: var(--accent);
+}
+
+.footer-power-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .shell-main {
   flex: 1;
   min-width: 0;

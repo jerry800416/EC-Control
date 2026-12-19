@@ -15,6 +15,10 @@ pub struct DashboardTelemetry {
     pub fan_exists: bool,
     pub ac_present: Option<bool>,
     pub battery_soc: Option<u8>,
+    pub battery_state: String,
+    pub charge_mode: String,
+    pub sustainer_upper: Option<u8>,
+    pub battery_power_watts: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -34,6 +38,7 @@ pub struct BatteryInfo {
     pub soc_percent: Option<u8>,
     pub chg_input_current_ma: Option<u32>,
     pub flags: String,
+    pub battery_state: String,
     pub charge_mode: String,
     pub sustainer_state: String,
     pub sustainer_lower: Option<u8>,
@@ -237,6 +242,45 @@ pub fn parse_chargecontrol(output: &str) -> (String, String, Option<u8>, Option<
     (charge_mode, sustainer_state, sustainer_lower, sustainer_upper)
 }
 
+pub fn classify_battery_state(
+    ac_present: Option<bool>,
+    soc_percent: Option<u8>,
+    present_current_ma: Option<i32>,
+    flags: &str,
+    charge_mode: &str,
+    sustainer_state: &str,
+) -> String {
+    let flags_upper = flags.to_ascii_uppercase();
+    if charge_mode == "idle" && ac_present == Some(true) {
+        return "idle".to_string();
+    }
+    if charge_mode == "discharge"
+        || flags_upper.contains("DISCHARGING")
+        || present_current_ma.is_some_and(|c| c < -50)
+    {
+        return "discharging".to_string();
+    }
+    if flags_upper.contains("CHARGING") || present_current_ma.is_some_and(|c| c > 50) {
+        return "charging".to_string();
+    }
+    if charge_mode == "idle" && ac_present != Some(false) {
+        return "idle".to_string();
+    }
+    if ac_present == Some(true) {
+        if sustainer_state == "on" && soc_percent.is_some_and(|s| s < 99) {
+            return "idle".to_string();
+        }
+        if soc_percent.is_some_and(|s| s >= 99) {
+            return "full".to_string();
+        }
+        return "idle".to_string();
+    }
+    if ac_present == Some(false) {
+        return "discharging".to_string();
+    }
+    "unknown".to_string()
+}
+
 pub fn parse_battery_info(battery_out: &str, chargestate_out: &str, chargecontrol_out: &str) -> BatteryInfo {
     let oem_name = extract_value_after_key(battery_out, "OEM name")
         .unwrap_or("")
@@ -285,6 +329,14 @@ pub fn parse_battery_info(battery_out: &str, chargestate_out: &str, chargecontro
     });
     let (charge_mode, sustainer_state, sustainer_lower, sustainer_upper) =
         parse_chargecontrol(chargecontrol_out);
+    let battery_state = classify_battery_state(
+        ac_present,
+        soc_percent,
+        present_current_ma,
+        &flags,
+        &charge_mode,
+        &sustainer_state,
+    );
 
     BatteryInfo {
         oem_name,
@@ -302,12 +354,126 @@ pub fn parse_battery_info(battery_out: &str, chargestate_out: &str, chargecontro
         soc_percent,
         chg_input_current_ma,
         flags,
+        battery_state,
         charge_mode,
         sustainer_state,
         sustainer_lower,
         sustainer_upper,
         raw_chargecontrol: chargecontrol_out.trim().to_string(),
     }
+}
+
+fn format_milli_unit(milli: u32, unit: &str) -> String {
+    let whole = milli / 1000;
+    let rem = milli % 1000;
+    if rem == 0 {
+        format!("{whole}{unit}")
+    } else {
+        let frac = format!("{rem:03}");
+        let trimmed = frac.trim_end_matches('0');
+        format!("{whole}.{trimmed}{unit}")
+    }
+}
+
+pub fn format_pdo_capability(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let tokens: Vec<&str> = trimmed.split_whitespace().collect();
+    if tokens.is_empty() {
+        return String::new();
+    }
+
+    let first_lower = tokens[0].to_ascii_lowercase();
+    if first_lower == "fixed:" {
+        let mut mv = None;
+        let mut ma = None;
+        let mut flags = Vec::new();
+        for tok in &tokens[1..] {
+            if mv.is_none() {
+                if let Some(val) = tok.strip_suffix("mV").and_then(|s| s.parse::<u32>().ok()) {
+                    mv = Some(val);
+                    continue;
+                }
+            }
+            if ma.is_none() {
+                if let Some(val) = tok.strip_suffix("mA").and_then(|s| s.parse::<u32>().ok()) {
+                    ma = Some(val);
+                    continue;
+                }
+            }
+            flags.push(*tok);
+        }
+        if let (Some(mv_val), Some(ma_val)) = (mv, ma) {
+            let mw = (mv_val as u64) * (ma_val as u64) / 1000;
+            let watt_str = if mw % 1000 == 0 {
+                format!("{}W", mw / 1000)
+            } else {
+                let s = format!("{:.1}", (mw as f64) / 1000.0);
+                format!("{}W", s.trim_end_matches(".0"))
+            };
+            let mut out = format!(
+                "Fixed: {} / {} ({watt_str})",
+                format_milli_unit(mv_val, "V"),
+                format_milli_unit(ma_val, "A")
+            );
+            if !flags.is_empty() {
+                out.push_str(" · ");
+                out.push_str(&flags.join(" "));
+            }
+            return out;
+        }
+    } else if first_lower == "augmented:" {
+        let mut min_mv = None;
+        let mut max_mv = None;
+        let mut max_ma = None;
+        let mut i = 1;
+        while i < tokens.len() {
+            let key = tokens[i].to_ascii_lowercase();
+            if (key == "min" || key == "max") && i + 1 < tokens.len() {
+                let next = tokens[i + 1];
+                if let Some(val) = next.strip_suffix("mV").and_then(|s| s.parse::<u32>().ok()) {
+                    if key == "min" {
+                        min_mv = Some(val);
+                    } else {
+                        max_mv = Some(val);
+                    }
+                    i += 2;
+                    continue;
+                }
+                if let Some(val) = next.strip_suffix("mA").and_then(|s| s.parse::<u32>().ok()) {
+                    if key == "max" {
+                        max_ma = Some(val);
+                    }
+                    i += 2;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+        if let (Some(lo), Some(hi), Some(curr)) = (min_mv, max_mv, max_ma) {
+            return format!(
+                "Augmented: {}–{} / {}",
+                format_milli_unit(lo, "V"),
+                format_milli_unit(hi, "V"),
+                format_milli_unit(curr, "A")
+            );
+        }
+    }
+
+    tokens
+        .into_iter()
+        .map(|tok| {
+            if let Some(val) = tok.strip_suffix("mV").and_then(|s| s.parse::<u32>().ok()) {
+                format_milli_unit(val, "V")
+            } else if let Some(val) = tok.strip_suffix("mA").and_then(|s| s.parse::<u32>().ok()) {
+                format_milli_unit(val, "A")
+            } else if let Some(val) = tok.strip_suffix("mW").and_then(|s| s.parse::<u32>().ok()) {
+                format_milli_unit(val, "W")
+            } else {
+                tok.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 pub fn parse_usb_pd_ports(
@@ -370,7 +536,7 @@ pub fn parse_usb_pd_ports(
             } else if lower.starts_with("source capabilities:") {
                 in_caps = true;
             } else if in_caps && !trimmed.is_empty() {
-                capabilities.push(trimmed.to_string());
+                capabilities.push(format_pdo_capability(trimmed));
             }
         }
 
@@ -666,7 +832,42 @@ Source Capabilities:
         assert_eq!(ports[1].max_voltage_mv, Some(20000));
         assert_eq!(ports[1].max_current_ma, Some(3000));
         assert_eq!(ports[1].max_mw, Some(60000));
-        assert_eq!(ports[1].capabilities.len(), 2);
+        assert_eq!(
+            ports[1].capabilities,
+            vec![
+                "Fixed: 5V / 3A (15W) · UP DRD".to_string(),
+                "Fixed: 20V / 5A (100W)".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn formats_pdo_capabilities_in_volts_and_amps() {
+        use super::format_pdo_capability;
+        assert_eq!(
+            format_pdo_capability("Fixed: 5000mV 3000mA UP DRD"),
+            "Fixed: 5V / 3A (15W) · UP DRD"
+        );
+        assert_eq!(
+            format_pdo_capability("Fixed: 20000mV 5000mA"),
+            "Fixed: 20V / 5A (100W)"
+        );
+        assert_eq!(
+            format_pdo_capability("Fixed: 15000mV 3250mA"),
+            "Fixed: 15V / 3.25A (48.8W)"
+        );
+        assert_eq!(
+            format_pdo_capability("Augmented: max 11000mV min 5000mV max 5000mA"),
+            "Augmented: 5V–11V / 5A"
+        );
+        assert_eq!(
+            format_pdo_capability("Augmented: max 21000mV min 3300mV max 3250mA"),
+            "Augmented: 3.3V–21V / 3.25A"
+        );
+        assert_eq!(
+            format_pdo_capability("Variable: max 20000mV min 5000mV max 3000mA"),
+            "Variable: max 20V min 5V max 3A"
+        );
     }
 
     #[test]
@@ -729,5 +930,63 @@ FW Version: 0x1104";
         assert_eq!(parse_fan_zero_rpm(rpm), (true, Some(5461)));
         assert_eq!(parse_fan_zero_rpm("Fan 0 stalled!\n"), (true, Some(0)));
         assert_eq!(parse_fan_zero_rpm(""), (false, None));
+    }
+
+    #[test]
+    fn classifies_battery_states_accurately() {
+        use super::classify_battery_state;
+        assert_eq!(
+            classify_battery_state(
+                Some(true),
+                Some(96),
+                Some(-3691),
+                "0x07 AC_PRESENT BATT_PRESENT DISCHARGING",
+                "discharge",
+                "on"
+            ),
+            "discharging"
+        );
+        assert_eq!(
+            classify_battery_state(
+                Some(true),
+                Some(60),
+                Some(1500),
+                "0x0b AC_PRESENT BATT_PRESENT CHARGING",
+                "normal",
+                "off"
+            ),
+            "charging"
+        );
+        assert_eq!(
+            classify_battery_state(Some(true), Some(80), Some(0), "0x03 AC_PRESENT BATT_PRESENT", "idle", "off"),
+            "idle"
+        );
+        assert_eq!(
+            classify_battery_state(
+                Some(true),
+                Some(88),
+                Some(-200),
+                "0x07 AC_PRESENT BATT_PRESENT DISCHARGING",
+                "idle",
+                "off"
+            ),
+            "idle"
+        );
+        assert_eq!(
+            classify_battery_state(Some(false), Some(80), Some(-1200), "0x02 BATT_PRESENT DISCHARGING", "idle", "off"),
+            "discharging"
+        );
+        assert_eq!(
+            classify_battery_state(Some(true), Some(88), Some(0), "0x03 AC_PRESENT BATT_PRESENT", "normal", "on"),
+            "idle"
+        );
+        assert_eq!(
+            classify_battery_state(Some(true), Some(100), Some(0), "0x03 AC_PRESENT BATT_PRESENT", "normal", "off"),
+            "full"
+        );
+        assert_eq!(
+            classify_battery_state(Some(false), Some(70), Some(0), "0x02 BATT_PRESENT", "normal", "off"),
+            "discharging"
+        );
     }
 }

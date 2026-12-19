@@ -289,6 +289,7 @@ export class FanCurvesPageComponent implements OnInit, OnDestroy {
     if (ok) {
       this.newProfileName = "";
       this.loadCurveProfile(name);
+      this.cdr.detectChanges();
     }
   }
 

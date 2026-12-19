@@ -243,41 +243,9 @@ pub async fn execute_fan(handle: &tauri::AppHandle, arguments: Vec<String>) -> R
 }
 
 pub async fn execute_battery(handle: &tauri::AppHandle, arguments: Vec<String>) -> Result<String, String> {
-    let args_joined = arguments.join(" ");
-    let output = {
-        let _ec_guard = ectool_lock().lock().await;
-        handle
-            .shell()
-            .command(ECTOOL)
-            .args(arguments)
-            .output()
-            .await
-    }
-    .map_err(|error| {
-        let err = format!("Unable to start ectool: {error}");
-        app_log::error(
-            Some(handle),
-            "battery",
-            &format!("cmd=\"ectool {args_joined}\" failed: {err}"),
-        );
-        err
-    })?;
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    if let Some(err) = extract_ectool_error(
-        output.status.success(),
-        &stdout,
-        &stderr,
-        &format!("{:?}", output.status),
-    ) {
-        app_log::error(
-            Some(handle),
-            "battery",
-            &format!("cmd=\"ectool {args_joined}\" failed: {err}"),
-        );
-        return Err(err);
-    }
-    Ok(stdout)
+    execute_ectool_with_retry(handle, arguments, "battery")
+        .await
+        .map(|stdout| stdout.trim().to_string())
 }
 
 pub fn resolve_program(wanted_program: &str) -> &'static str {

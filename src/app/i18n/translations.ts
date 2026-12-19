@@ -213,6 +213,17 @@ export const enTranslations = {
   "settings.aboutTitle": "About & Reset",
   "settings.board": "Board",
   "settings.version": "Version",
+  "power.stateCharging": "Charging",
+  "power.stateDischarging": "Discharging",
+  "power.stateDischargingAc": "Discharging (AC)",
+  "power.stateIdle": "Charging Paused",
+  "power.stateFull": "Fully Charged",
+  "power.limitShort": "Limit {val}%",
+  "power.windowsIconHint": "Note: While plugged in with a charge limit or pause active, Windows may still display the plugged-in/bolt icon because AC is connected. Check the EC status and live current (mA / W) above for real charging behavior.",
+  "power.modeResetsLimit": "Applying a charging mode clears any active charge limit.",
+  "power.ecModeNormal": "Normal",
+  "power.ecModeIdle": "Idle (Paused)",
+  "power.ecModeDischarge": "Discharging",
 } as const;
 
 export type TranslationKey = keyof typeof enTranslations;
@@ -431,6 +442,17 @@ export const zhTWTranslations: TranslationDictionary = {
   "settings.aboutTitle": "關於與重設",
   "settings.board": "主機板",
   "settings.version": "版本",
+  "power.stateCharging": "充電中",
+  "power.stateDischarging": "放電中",
+  "power.stateDischargingAc": "主動放電中（已接電源）",
+  "power.stateIdle": "已暫停充電",
+  "power.stateFull": "已充飽",
+  "power.limitShort": "上限 {val}%",
+  "power.windowsIconHint": "提示：插電時啟用充電上限或暫停充電，Windows 工作列仍可能因偵測到已接電源而顯示閃電／插頭圖示；請以上方 EC 狀態與即時電流（mA／W）為準。",
+  "power.modeResetsLimit": "套用充電模式會清除目前的充電上限設定。",
+  "power.ecModeNormal": "正常充電",
+  "power.ecModeIdle": "暫停充電",
+  "power.ecModeDischarge": "主動放電",
 };
 
 export const zhCNTranslations: TranslationDictionary = {
@@ -646,6 +668,17 @@ export const zhCNTranslations: TranslationDictionary = {
   "settings.aboutTitle": "关于与重置",
   "settings.board": "主板",
   "settings.version": "版本",
+  "power.stateCharging": "充电中",
+  "power.stateDischarging": "放电中",
+  "power.stateDischargingAc": "主动放电中（已接电源）",
+  "power.stateIdle": "已暂停充电",
+  "power.stateFull": "已充满",
+  "power.limitShort": "上限 {val}%",
+  "power.windowsIconHint": "提示：插电时启用充电上限或暂停充电，Windows 任务栏仍可能因检测到已接电源而显示闪电／插头图标；请以上方 EC 状态与实时电流（mA／W）为准。",
+  "power.modeResetsLimit": "应用充电模式会清除当前的充电上限设置。",
+  "power.ecModeNormal": "正常充电",
+  "power.ecModeIdle": "暂停充电",
+  "power.ecModeDischarge": "主动放电",
 };
 
 export const translations: Record<Language, TranslationDictionary> = {

@@ -21,6 +21,7 @@ interface BatteryInfo {
   soc_percent: number | null;
   chg_input_current_ma: number | null;
   flags: string;
+  battery_state: string;
   charge_mode: string;
   sustainer_state: string;
   sustainer_lower: number | null;
@@ -61,12 +62,13 @@ export class PowerBatteryComponent implements OnInit, OnDestroy {
   isApplying = false;
   showAdvanced = false;
 
-  chargeLimitInput = "";
+  chargeLimitInput: string | number | null = "";
   safeModeSelect: "normal" | "idle" = "normal";
-  currentLimitInput = "";
+  currentLimitInput: string | number | null = "";
   chargePriority: "off" | "0" | "1" = "off";
 
   private refreshTimer?: ReturnType<typeof setInterval>;
+  private inflightRefresh: Promise<void> | null = null;
 
   ngOnInit(): void {
     void this.refreshAll(true);
@@ -83,33 +85,89 @@ export class PowerBatteryComponent implements OnInit, OnDestroy {
     }
   }
 
-  async refreshAll(syncInputs: boolean): Promise<void> {
-    if (this.isLoading) return;
-    this.isLoading = true;
-    try {
-      const [batt, pd] = await Promise.all([
-        invoke<BatteryInfo>("get_battery_info").catch(() => null),
-        invoke<UsbPdPortInfo[]>("get_usb_pd_info").catch(() => []),
-      ]);
-      if (batt) {
-        this.battery = batt;
-        if (syncInputs) {
-          this.chargeLimitInput =
-            batt.sustainer_state === "on" && batt.sustainer_upper !== null
-              ? String(batt.sustainer_upper)
-              : "";
-          this.safeModeSelect = batt.charge_mode === "idle" ? "idle" : "normal";
-        }
+  async refreshAll(syncInputs: boolean, force = false): Promise<void> {
+    if (this.inflightRefresh) {
+      if (!force) {
+        return;
       }
-      this.ports = pd;
-    } finally {
-      this.isLoading = false;
-      this.cdr.detectChanges();
+      await this.inflightRefresh;
     }
+    this.isLoading = true;
+    const job = (async () => {
+      try {
+        const [batt, pd] = await Promise.all([
+          invoke<BatteryInfo>("get_battery_info").catch(() => null),
+          invoke<UsbPdPortInfo[]>("get_usb_pd_info").catch(() => []),
+        ]);
+        if (batt) {
+          this.battery = batt;
+          if (syncInputs) {
+            this.chargeLimitInput =
+              batt.sustainer_state === "on" && batt.sustainer_upper !== null
+                ? String(batt.sustainer_upper)
+                : "";
+            this.safeModeSelect = batt.charge_mode === "idle" ? "idle" : "normal";
+          }
+        }
+        this.ports = pd;
+      } finally {
+        this.isLoading = false;
+        this.inflightRefresh = null;
+        this.cdr.detectChanges();
+      }
+    })();
+    this.inflightRefresh = job;
+    await job;
   }
 
-  setLimitPreset(val: number): void {
+  async applyLimitPreset(val: number): Promise<void> {
     this.chargeLimitInput = String(val);
+    await this.applyLimit();
+  }
+
+  getBatteryStateLabel(): string {
+    if (!this.battery) return this.i18n.translate("common.na");
+    const st = this.battery.battery_state;
+    if (st === "discharging" && this.battery.ac_present === true) {
+      return this.i18n.translate("power.stateDischargingAc");
+    }
+    if (st === "discharging") return this.i18n.translate("power.stateDischarging");
+    if (st === "charging") return this.i18n.translate("power.stateCharging");
+    if (st === "idle") return this.i18n.translate("power.stateIdle");
+    if (st === "full") return this.i18n.translate("power.stateFull");
+    return this.i18n.translate("common.na");
+  }
+
+  getBatteryStatePillClass(): string {
+    const st = this.battery?.battery_state;
+    if (st === "charging" || st === "full") return "success";
+    if (st === "discharging") return "warning";
+    if (st === "idle") return "accent";
+    return "";
+  }
+
+  getBatteryTitleIcon(): string {
+    const st = this.battery?.battery_state;
+    if (st === "charging") return "bi-battery-charging";
+    if (st === "full") return "bi-battery-full";
+    return "bi-battery-half";
+  }
+
+  getBatteryStateIcon(): string {
+    const st = this.battery?.battery_state;
+    if (st === "charging") return "bi-lightning-charge-fill";
+    if (st === "discharging") return "bi-arrow-down-circle-fill";
+    if (st === "idle") return "bi-pause-circle-fill";
+    if (st === "full") return "bi-check-circle-fill";
+    return "bi-circle";
+  }
+
+  getChargeModeLabel(): string {
+    const mode = this.battery?.charge_mode;
+    if (mode === "normal") return `${this.i18n.translate("power.ecModeNormal")} (normal)`;
+    if (mode === "idle") return `${this.i18n.translate("power.ecModeIdle")} (idle)`;
+    if (mode === "discharge") return `${this.i18n.translate("power.ecModeDischarge")} (discharge)`;
+    return this.i18n.translate("common.na");
   }
 
   getSustainerLabel(): string {
@@ -135,7 +193,7 @@ export class PowerBatteryComponent implements OnInit, OnDestroy {
   }
 
   async applyLimit(): Promise<void> {
-    const trimmed = this.chargeLimitInput.trim();
+    const trimmed = String(this.chargeLimitInput ?? "").trim();
     const upper = Number(trimmed);
     if (!/^\d+$/.test(trimmed) || !Number.isInteger(upper) || upper < 5 || upper > 100) {
       this.hardware.notify("warn", this.i18n.translate("battery.invalidLimit"));
@@ -158,7 +216,7 @@ export class PowerBatteryComponent implements OnInit, OnDestroy {
   }
 
   async applyCurrentLimit(): Promise<void> {
-    const trimmed = this.currentLimitInput.trim();
+    const trimmed = String(this.currentLimitInput ?? "").trim();
     const ma = Number(trimmed);
     if (!/^\d+$/.test(trimmed) || !Number.isInteger(ma) || ma <= 0 || ma > 4294967295) {
       this.hardware.notify("warn", this.i18n.translate("battery.invalidCurrent"));
@@ -184,7 +242,8 @@ export class PowerBatteryComponent implements OnInit, OnDestroy {
           `${this.i18n.translate("battery.ecStatus")} ${status.replace(/\r?\n/g, " · ")}`
         );
       }
-      await this.refreshAll(true);
+      await this.refreshAll(true, true);
+      void this.hardware.refreshPowerNow();
     } catch (error) {
       this.hardware.notify("error", `${this.i18n.translate("battery.applyFailed")} ${String(error)}`);
     } finally {
@@ -197,12 +256,13 @@ export class PowerBatteryComponent implements OnInit, OnDestroy {
     try {
       await invoke("set_charge_override", { port });
       this.chargePriority = port;
+      this.cdr.detectChanges();
       const label =
         port === "off"
           ? this.i18n.translate("power.priorityAuto")
           : `Port ${port}`;
       this.hardware.notify("success", `${this.i18n.translate("power.priorityApplied")} ${label}`);
-      await this.refreshAll(false);
+      await this.refreshAll(false, true);
     } catch (error) {
       this.hardware.notify("error", String(error));
     }

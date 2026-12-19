@@ -100,7 +100,9 @@ export class SettingsPageComponent implements OnInit {
     if (key === "start_app_tray") this.startInTray = checked;
     if (key === "app_boot") {
       this.startOnBoot = checked;
-      void invoke("autostart", { value: checked }).catch(() => {});
+      void invoke("autostart", { value: checked }).catch((error) => {
+        this.hardware.notify("error", String(error));
+      });
     }
     this.saveStorage(key, String(checked));
   }
