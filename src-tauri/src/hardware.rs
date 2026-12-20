@@ -601,6 +601,23 @@ pub fn parse_usb_pd_ports(
     ports
 }
 
+pub fn percent_to_pwm_duty(percent: u8) -> u16 {
+    ((percent.min(100) as u32 * 65535 + 50) / 100) as u16
+}
+
+pub fn pwm_duty_to_percent(duty: u32) -> u8 {
+    ((duty.min(65535) * 100 + 32767) / 65535).min(100) as u8
+}
+
+pub fn parse_pwm_duty(output: &str) -> Option<u16> {
+    let trimmed = output.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("current pwm duty") {
+        return parse_first_u32(trimmed).map(|v| v.min(65535) as u16);
+    }
+    None
+}
+
 pub fn parse_kb_backlight(output: &str) -> KbBacklightInfo {
     let trimmed = output.trim();
     let lower = trimmed.to_ascii_lowercase();
@@ -887,6 +904,26 @@ Source Capabilities:
             }
         );
         assert!(!parse_kb_backlight("EC result 1 (INVALID_COMMAND)").supported);
+    }
+
+    #[test]
+    fn converts_and_parses_kb_pwm_duty() {
+        use super::{parse_pwm_duty, percent_to_pwm_duty, pwm_duty_to_percent};
+        assert_eq!(percent_to_pwm_duty(0), 0);
+        assert_eq!(percent_to_pwm_duty(25), 16384);
+        assert_eq!(percent_to_pwm_duty(50), 32768);
+        assert_eq!(percent_to_pwm_duty(100), 65535);
+        assert_eq!(percent_to_pwm_duty(150), 65535);
+
+        assert_eq!(pwm_duty_to_percent(0), 0);
+        assert_eq!(pwm_duty_to_percent(16384), 25);
+        assert_eq!(pwm_duty_to_percent(32768), 50);
+        assert_eq!(pwm_duty_to_percent(65535), 100);
+        assert_eq!(pwm_duty_to_percent(70000), 100);
+
+        assert_eq!(parse_pwm_duty("Current PWM duty: 32768\n"), Some(32768));
+        assert_eq!(parse_pwm_duty("Current PWM duty: 0"), Some(0));
+        assert_eq!(parse_pwm_duty("EC result 1 (INVALID_COMMAND)"), None);
     }
 
     #[test]

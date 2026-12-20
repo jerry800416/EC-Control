@@ -15,11 +15,12 @@ mod save_to_local;
 mod temps;
 
 //external crates
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::time::SystemTime;
 use tauri::image::Image;
 use tauri::menu::{IconMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, EventTarget, Manager};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -32,6 +33,11 @@ use winreg::RegKey;
 struct AppLanguage(Mutex<String>);
 struct FanDutyCache(Mutex<Option<(u8, SystemTime)>>);
 struct FanHysteresisState(Mutex<Option<u16>>);
+
+const KB_MODE_UNKNOWN: u8 = 0;
+const KB_MODE_NATIVE: u8 = 1;
+const KB_MODE_RAW_PWM: u8 = 2;
+static KB_BACKLIGHT_MODE: AtomicU8 = AtomicU8::new(KB_MODE_UNKNOWN);
 
 fn normalize_language(language: &str) -> String {
     match language {
@@ -854,16 +860,44 @@ async fn get_usb_pd_info(handle: tauri::AppHandle) -> Result<Vec<hardware::UsbPd
     Ok(hardware::parse_usb_pd_ports(&usbpdpower_out, &c0_out, &c1_out))
 }
 
-#[tauri::command]
-async fn get_kb_backlight(handle: tauri::AppHandle) -> hardware::KbBacklightInfo {
+async fn read_kb_backlight(handle: &tauri::AppHandle) -> hardware::KbBacklightInfo {
     let out = execute::execute_ectool_with_retry(
-        &handle,
+        handle,
         helper::to_vec_string(vec!["pwmgetkblight"]),
         "keyboard",
     )
     .await
     .unwrap_or_default();
-    hardware::parse_kb_backlight(&out)
+    let kb = hardware::parse_kb_backlight(&out);
+    if kb.supported && kb.percent > 0 {
+        KB_BACKLIGHT_MODE.store(KB_MODE_NATIVE, Ordering::Relaxed);
+        return kb;
+    }
+    if KB_BACKLIGHT_MODE.load(Ordering::Relaxed) == KB_MODE_RAW_PWM || kb.supported {
+        if let Ok(duty_out) = execute::execute_ectool_with_retry(
+            handle,
+            helper::to_vec_string(vec!["pwmgetduty", "kb"]),
+            "keyboard",
+        )
+        .await
+        {
+            if let Some(duty) = hardware::parse_pwm_duty(&duty_out) {
+                if duty > 0 {
+                    KB_BACKLIGHT_MODE.store(KB_MODE_RAW_PWM, Ordering::Relaxed);
+                }
+                return hardware::KbBacklightInfo {
+                    supported: true,
+                    percent: hardware::pwm_duty_to_percent(duty as u32),
+                };
+            }
+        }
+    }
+    kb
+}
+
+#[tauri::command]
+async fn get_kb_backlight(handle: tauri::AppHandle) -> hardware::KbBacklightInfo {
+    read_kb_backlight(&handle).await
 }
 
 #[tauri::command]
@@ -871,12 +905,63 @@ async fn set_kb_backlight(handle: tauri::AppHandle, percent: u8) -> Result<u8, S
     if percent > 100 {
         return Err("Keyboard backlight must be 0–100%".to_string());
     }
+    if KB_BACKLIGHT_MODE.load(Ordering::Relaxed) == KB_MODE_RAW_PWM {
+        let duty = hardware::percent_to_pwm_duty(percent);
+        execute::execute_ectool_with_retry(
+            &handle,
+            vec!["pwmsetduty".to_string(), "kb".to_string(), duty.to_string()],
+            "keyboard",
+        )
+        .await?;
+        app_log::info(
+            Some(&handle),
+            "keyboard",
+            &format!("Keyboard backlight set to {percent}% (PWM duty={duty})"),
+        );
+        return Ok(percent);
+    }
+
     execute::execute_ectool_with_retry(
         &handle,
         vec!["pwmsetkblight".to_string(), percent.to_string()],
         "keyboard",
     )
     .await?;
+    if percent > 0 && KB_BACKLIGHT_MODE.load(Ordering::Relaxed) == KB_MODE_UNKNOWN {
+        let verify_out = execute::execute_ectool_with_retry(
+            &handle,
+            helper::to_vec_string(vec!["pwmgetkblight"]),
+            "keyboard",
+        )
+        .await
+        .unwrap_or_default();
+        let verify = hardware::parse_kb_backlight(&verify_out);
+        if verify.supported && verify.percent == 0 {
+            let duty = hardware::percent_to_pwm_duty(percent);
+            execute::execute_ectool_with_retry(
+                &handle,
+                vec!["pwmsetduty".to_string(), "kb".to_string(), duty.to_string()],
+                "keyboard",
+            )
+            .await?;
+            KB_BACKLIGHT_MODE.store(KB_MODE_RAW_PWM, Ordering::Relaxed);
+            app_log::warn(
+                Some(&handle),
+                "keyboard",
+                &format!(
+                    "EC reported keyboard backlight disabled after pwmsetkblight {percent}% (RO->RW sysjump bug); switched to direct PWM fallback (pwmsetduty kb)"
+                ),
+            );
+            app_log::info(
+                Some(&handle),
+                "keyboard",
+                &format!("Keyboard backlight set to {percent}% (PWM duty={duty})"),
+            );
+            return Ok(percent);
+        } else if verify.supported && verify.percent > 0 {
+            KB_BACKLIGHT_MODE.store(KB_MODE_NATIVE, Ordering::Relaxed);
+        }
+    }
     app_log::info(
         Some(&handle),
         "keyboard",
@@ -965,14 +1050,7 @@ async fn set_all_chassis_leds(handle: tauri::AppHandle, mode: String) -> Result<
 
 #[tauri::command]
 async fn get_hardware_extras(handle: tauri::AppHandle) -> hardware::HardwareExtras {
-    let kb_out = execute::execute_ectool_with_retry(
-        &handle,
-        helper::to_vec_string(vec!["pwmgetkblight"]),
-        "keyboard",
-    )
-    .await
-    .unwrap_or_default();
-    let kb_backlight = hardware::parse_kb_backlight(&kb_out);
+    let kb_backlight = read_kb_backlight(&handle).await;
 
     let mut leds = Vec::new();
     for name in ["power", "left", "right"] {
@@ -1339,6 +1417,15 @@ fn reset_remap() -> bool {
     true
 }
 
+fn show_app_windows(app: &AppHandle) {
+    let windows = app.webview_windows();
+    for (_, window) in windows.iter() {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 fn main() {
     let initial_language = normalize_language(&local_storage("get", "language", ""));
     tauri::Builder::default()
@@ -1363,6 +1450,16 @@ fn main() {
             let _ = TrayIconBuilder::with_id("main-tray")
                 .icon(app.default_window_icon().unwrap().clone())
                 .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::DoubleClick {
+                        button: MouseButton::Left,
+                        ..
+                    } = event
+                    {
+                        show_app_windows(tray.app_handle());
+                    }
+                })
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "fan_auto" => {
                         let _ = app.emit_to(EventTarget::webview_window("main"), "tray-fan-action", "auto");
@@ -1389,13 +1486,7 @@ fn main() {
                             let _ = window.hide();
                         }
                     }
-                    "show" => {
-                        let window = app.webview_windows();
-                        for (_, window) in window.iter() {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
-                    }
+                    "show" => show_app_windows(app),
                     _ => {}
                 })
                 .tooltip(window_title(&initial_language, "main"))

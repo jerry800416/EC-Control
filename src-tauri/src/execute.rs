@@ -87,6 +87,8 @@ pub fn is_confirmed_ectool_stdout(arguments: &[String], stdout: &str) -> bool {
             lower.contains("current keyboard backlight")
                 || lower.contains("keyboard backlight disabled")
         }
+        Some("pwmsetduty") => lower.contains("pwm set"),
+        Some("pwmgetduty") => lower.contains("current pwm duty"),
         Some("battery") => {
             lower.contains("present voltage") && lower.contains("remaining capacity")
         }
@@ -586,6 +588,13 @@ mod tests {
             "Keyboard backlight set.\n"
         ));
         assert!(!is_confirmed_ectool_stdout(&args(&["pwmsetkblight", "50"]), ""));
+        assert!(is_confirmed_ectool_stdout(&args(&["pwmsetduty", "kb", "32768"]), "PWM set.\n"));
+        assert!(!is_confirmed_ectool_stdout(&args(&["pwmsetduty", "kb", "32768"]), ""));
+        assert!(is_confirmed_ectool_stdout(
+            &args(&["pwmgetduty", "kb"]),
+            "Current PWM duty: 32768\n"
+        ));
+        assert!(!is_confirmed_ectool_stdout(&args(&["pwmgetduty", "kb"]), ""));
     }
 
     #[test]

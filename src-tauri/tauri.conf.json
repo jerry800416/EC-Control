@@ -19,7 +19,7 @@
     "license": "GPL-3.0"
   },
   "productName": "EC Control",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "com.eccontrol.app",
   "plugins": {},
   "app": {
